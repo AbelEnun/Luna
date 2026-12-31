@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useParams, useLocation } from "react-router-dom";
 import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
+import { readableAccent } from "../utils/color";
 import { DEFAULT_BUSINESS } from "../config";
 import { useAuth } from "./AuthContext";
 import { didEnterStoreViaLuna } from "../utils/navOrigin";
@@ -74,8 +75,7 @@ export function TenantProvider({ children, forcedSlug }) {
   }, [slug]);
 
   useEffect(() => {
-    const accent = business?.accentColor || "#18392f";
-    document.documentElement.style.setProperty("--green", accent);
+    document.documentElement.style.setProperty("--green", readableAccent(business?.accentColor));
   }, [business?.accentColor]);
 
   const isOwner = useMemo(() => {

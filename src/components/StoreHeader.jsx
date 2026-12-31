@@ -121,11 +121,8 @@ export default function StoreHeader() {
 
           {/* Business Brand */}
           <Link to={`/store/${slug}`} className="brand" aria-label={`${business?.name || "Store"} home`}>
-            {business?.logoUrl ? (
-              <img src={business.logoUrl} alt={business.name} />
-            ) : (
-              <span>{business?.name || "Store"}</span>
-            )}
+            {business?.logoUrl && <img src={business.logoUrl} alt="" />}
+            <span>{business?.name || "Store"}</span>
           </Link>
 
           {/* Desktop Navigation Links */}

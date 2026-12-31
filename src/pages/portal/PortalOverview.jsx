@@ -11,12 +11,7 @@ import { useTenantReservations } from "../../hooks/useTenantReservations";
 import { getBusinessEntitlements } from "../../utils/trialHelper";
 import { getSalesStats, getStockAlerts, oldestWaitingDays, orderValue } from "../../utils/salesStats";
 import { money } from "../../config";
-
-// The one obvious next step for each open order.
-const NEXT_STEP = {
-  requested: { status: "confirmed", key: "confirmOrder", label: "Confirm" },
-  confirmed: { status: "completed", key: "markCompleted", label: "Mark completed" },
-};
+import { NEXT_STEP } from "../../utils/orderSteps";
 
 function Notice({ tone, title, children, action }) {
   return (

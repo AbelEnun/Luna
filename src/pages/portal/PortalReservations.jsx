@@ -1,11 +1,12 @@
 import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { CalendarCheck, User, Mail, ExternalLink, ShoppingBag, Search, X, Phone } from "lucide-react";
+import { CalendarCheck, MapPin, User, Mail, ExternalLink, ShoppingBag, Search, X, Phone } from "lucide-react";
 import { useTenant } from "../../context/TenantContext";
 import { useTenantReservations } from "../../hooks/useTenantReservations";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { money } from "../../config";
+import { NEXT_STEP } from "../../utils/orderSteps";
 
 const STATUSES = ["all", "requested", "confirmed", "completed", "cancelled"];
 
@@ -196,7 +197,7 @@ export default function PortalReservations() {
                         Qty: {r.quantity}
                       </span>
                     )}
-                    {r.size && <span className="pipeline-size-tag">{t("details", "Option")}: {r.size}</span>}
+                    {r.size && <span className="pipeline-size-tag">{r.size}</span>}
                   </div>
                 </div>
               </div>
@@ -208,10 +209,10 @@ export default function PortalReservations() {
                     <strong>{r.customerName || "Customer"}</strong>
                   </span>
                   {r.customerPhone && (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#18392f", fontWeight: 600 }}>
+                    <a href={`tel:${r.customerPhone.replace(/[^+\d]/g, "")}`} style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#18392f", fontWeight: 600 }}>
                       <Phone size={13} />
                       {r.customerPhone}
-                    </span>
+                    </a>
                   )}
                   {r.customerEmail && (
                     <span className="customer-email" style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#64748b" }}>
@@ -220,6 +221,12 @@ export default function PortalReservations() {
                     </span>
                   )}
                 </div>
+                {r.deliveryAddress && (
+                  <p style={{ margin: "0 0 8px", fontSize: "13.5px", display: "flex", gap: "6px" }}>
+                    <MapPin size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
+                    <span><strong>{t("deliverTo", "Deliver to")}:</strong> {r.deliveryAddress}</span>
+                  </p>
+                )}
                 {r.note && (
                   <div className="pipeline-note-box">
                     <p style={{ margin: 0 }}>“{r.note}”</p>
@@ -228,6 +235,17 @@ export default function PortalReservations() {
               </div>
 
               <div className="pipeline-card-right">
+                {NEXT_STEP[st] && (
+                  <button
+                    type="button"
+                    className={`home-btn ${st === "requested" ? "primary" : ""}`}
+                    style={{ width: "100%" }}
+                    disabled={updatingId === r.id}
+                    onClick={() => handleStatusChange(r.id, NEXT_STEP[st].status)}
+                  >
+                    {t(NEXT_STEP[st].key, NEXT_STEP[st].label)}
+                  </button>
+                )}
                 <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "12px", fontWeight: 600, color: "#475569", width: "100%" }}>
                   <span>{t("status", "Status")}</span>
                   <select

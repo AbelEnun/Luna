@@ -220,8 +220,9 @@ test("reservations are private to their customer and approved business members",
     productPrice: 100,
     size: "M",
     note: "",
+    quantity: 1,
     status: "requested",
-    createdAt: Timestamp.now(),
+    createdAt: serverTimestamp(),
   };
   const reservationPath = ["businesses", "shop-a", "reservations", "request-a"];
 
@@ -317,4 +318,29 @@ test("only approved business members can upload business images", async () => {
   await assertSucceeds(uploadBytes(ref(owner, "businesses/shop-a/photo.png"), image, metadata));
   await assertFails(uploadBytes(ref(otherUser, "businesses/shop-a/unauthorized.png"), image, metadata));
   await assertFails(uploadBytes(ref(unauthenticated, "businesses/shop-a/anonymous.png"), image, metadata));
+});
+
+test("an order must use the catalogue's own price and name, and a sensible quantity", async () => {
+  await seedBusiness();
+  const customer = testEnv.authenticatedContext("buyer").firestore();
+  const place = (id, changes = {}) =>
+    setDoc(doc(customer, "businesses", "shop-a", "reservations", id), {
+      customerId: "buyer",
+      customerName: "Buyer",
+      productId: "piece-a",
+      productTitle: "Sample piece",
+      productPrice: 100,
+      quantity: 2,
+      status: "requested",
+      createdAt: serverTimestamp(),
+      ...changes,
+    });
+
+  await assertSucceeds(place("honest"));
+  await assertFails(place("cheap", { productPrice: 1 }));
+  await assertFails(place("renamed", { productTitle: "Something else" }));
+  await assertFails(place("zero", { quantity: 0 }));
+  await assertFails(place("fraction", { quantity: 1.5 }));
+  await assertFails(place("huge", { quantity: 1000 }));
+  await assertFails(place("backdated", { createdAt: Timestamp.fromMillis(0) }));
 });

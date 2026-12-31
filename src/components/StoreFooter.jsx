@@ -47,7 +47,7 @@ export default function StoreFooter() {
             {business?.aboutText || business?.tagline || "Quality products, order reservations, and direct live customer support."}
           </p>
           <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "4px 10px", borderRadius: "6px", background: "rgba(255, 255, 255, 0.08)", fontSize: "12px", color: "rgba(255, 255, 255, 0.65)" }}>
-            <Sparkles size={12} color="#fcd34d" /> {cameFromLuna ? t("verifiedShowroom", "Verified Business on Luna") : t("verifiedOfficialStore", "Official Storefront")}
+            <Sparkles size={12} color="#fcd34d" /> {t("poweredByLuna", "Store on Luna")}
           </div>
         </div>
 

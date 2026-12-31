@@ -150,7 +150,7 @@ export default function StoreReservations() {
                   </span>
                 </div>
 
-                <h2 style={{ fontFamily: "var(--display)", fontSize: "22px", margin: "0 0 6px", fontWeight: 600 }}>
+                <h2 style={{ fontFamily: "var(--body)", fontSize: "17px", margin: "0 0 6px", fontWeight: 700, lineHeight: 1.3 }}>
                   {r.productTitle}
                 </h2>
 
@@ -167,7 +167,7 @@ export default function StoreReservations() {
                   )}
                   {r.size && (
                     <span style={{ fontSize: "13px", color: "#475569", background: "#f1f5f9", padding: "2px 8px", borderRadius: "4px", fontWeight: 600 }}>
-                      {t("selectSize", "Option")}: {r.size}
+                      {r.size}
                     </span>
                   )}
                   {r.customerPhone && (
@@ -196,7 +196,7 @@ export default function StoreReservations() {
                       textDecoration: "none",
                     }}
                   >
-                    {t("viewShowroomDetails", "View Showroom Item Details →")}
+                    {t("viewItem", "View item")}
                   </Link>
 
                   {r.status === "requested" && (

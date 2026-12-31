@@ -8,6 +8,8 @@ import { recordStoreNavigationOrigin } from "./utils/navOrigin";
 import { useLanguage } from "./context/LanguageContext";
 import StoreHeader from "./components/StoreHeader";
 import StoreFooter from "./components/StoreFooter";
+import StoreTabBar, { useStoreBottomBar } from "./components/StoreTabBar";
+import "./storefront.css";
 import NotFound from "./pages/NotFound";
 import { useAuth } from "./context/AuthContext";
 
@@ -29,6 +31,7 @@ const PortalSupport = lazy(() => import("./pages/portal/PortalSupport"));
 const StoreAiAssistant = lazy(() => import("./components/StoreAiAssistant"));
 const StoreHome = lazy(() => import("./pages/store/StoreHome"));
 const StoreProductPage = lazy(() => import("./pages/store/StoreProductPage"));
+const StoreReserve = lazy(() => import("./pages/store/StoreReserve"));
 const StoreWishlist = lazy(() => import("./pages/store/StoreWishlist"));
 const StoreReservations = lazy(() => import("./pages/store/StoreReservations"));
 const StoreChat = lazy(() => import("./pages/store/StoreChat"));
@@ -85,7 +88,8 @@ function StorefrontAccessGate({ children }) {
   }
 
   const isRejected = business.status === "rejected";
-  const isBlocked = isRejected || business.status === "suspended";
+  const isPending = business.status === "pending";
+  const isBlocked = isRejected || isPending || business.status === "suspended";
   const entitlements = getBusinessEntitlements(business);
   if (entitlements.hasStoreAccess && !isBlocked) {
     return (
@@ -117,7 +121,9 @@ function StorefrontAccessGate({ children }) {
         >
           <span>
             <strong>{t("ownerPreviewPausedNote", "Owner Preview Only:")}</strong>{" "}
-            {isRejected
+            {isPending
+              ? t("storefrontPendingOwnerBanner", "Your store is waiting for approval, so only you can see it.")
+              : isRejected
               ? t("storefrontRejectedOwnerBanner", "Your business application was not approved, so customers cannot see this store. Please contact platform support.")
               : isBlocked
               ? t("suspendedBannerDesc", "Your business is temporarily suspended. Please contact platform support.")
@@ -208,11 +214,21 @@ function StorefrontAccessGate({ children }) {
 function StoreWrapper() {
   return (
     <TenantProvider>
+      <StorePages />
+    </TenantProvider>
+  );
+}
+
+function StorePages() {
+  const { visible, focused } = useStoreBottomBar();
+  return (
+    <div className={`sf-shell ${visible ? "sf-has-bar" : ""} ${focused ? "sf-no-ai" : ""}`}>
       <StoreHeader />
       <StorefrontAccessGate>
         <Routes>
           <Route index element={<StoreHome />} />
           <Route path="product/:id" element={<StoreProductPage />} />
+          <Route path="product/:id/reserve" element={<StoreReserve />} />
           <Route path="wishlist" element={<StoreWishlist />} />
           <Route path="reservations" element={<StoreReservations />} />
           <Route path="chat" element={<StoreChat />} />
@@ -220,7 +236,8 @@ function StoreWrapper() {
         </Routes>
       </StorefrontAccessGate>
       <StoreFooter />
-    </TenantProvider>
+      <StoreTabBar />
+    </div>
   );
 }
 

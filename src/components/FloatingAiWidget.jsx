@@ -395,6 +395,13 @@ export default function FloatingAiWidget({
     recognition.start();
   };
 
+  // The phone navigation bar opens the assistant with this event.
+  useEffect(() => {
+    const openIt = () => setOpen(true);
+    window.addEventListener("luna:open-ai", openIt);
+    return () => window.removeEventListener("luna:open-ai", openIt);
+  }, []);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     sendMessage();

@@ -102,6 +102,12 @@ service cloud.firestore {
       }
 
       match /reservations/{reservationId} {
+        // The price and name come from the catalogue, never from the customer's browser.
+        function matchesProduct(product) {
+          return product.published == true
+            && request.resource.data.productPrice == product.get("price", 0)
+            && request.resource.data.productTitle == product.title;
+        }
         allow create: if signedIn()
           && isBusinessLive(businessId)
           && request.resource.data.customerId == request.auth.uid
@@ -112,7 +118,11 @@ service cloud.firestore {
             "status", "createdAt"
           ])
           && exists(/databases/$(database)/documents/businesses/$(businessId)/products/$(request.resource.data.productId))
-          && get(/databases/$(database)/documents/businesses/$(businessId)/products/$(request.resource.data.productId)).data.published == true;
+          && matchesProduct(get(/databases/$(database)/documents/businesses/$(businessId)/products/$(request.resource.data.productId)).data)
+          && request.resource.data.quantity is int
+          && request.resource.data.quantity >= 1
+          && request.resource.data.quantity <= 99
+          && request.resource.data.createdAt == request.time;
         allow read: if isSuperAdmin()
           || isBusinessMember(businessId)
           || (signedIn() && resource.data.customerId == request.auth.uid);
