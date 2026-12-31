@@ -107,9 +107,31 @@
   .portal-shell .portal-content-canvas { padding-bottom: 88px; }
 }
 @media (max-width: 560px) {
+  .portal-shell .portal-page-header .eyebrow, .portal-shell .portal-page-header p.muted { display: none; }
+  .portal-shell .portal-page-header h1 { font-size: 24px; margin: 0; }
   .home-head-actions { width: 100%; }
   .home-head-actions > * { flex: 1; padding: 0 10px; }
   .home-card { padding: 16px; }
   .home-orders li { flex-wrap: wrap; }
   .home-orders li > .home-btn { width: 100%; }
+}
+
+.ai-proposal { padding: 12px; border-radius: 10px; background: #fff; border: 1px solid #cbd5e1; font-size: 13px; color: #0f172a; }
+.ai-proposal ul { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
+.ai-proposal li span { color: #64748b; margin-right: 4px; }
+.ai-proposal s { color: #64748b; }
+.ai-proposal em { display: inline-flex; align-items: center; gap: 5px; font-style: normal; font-weight: 600; color: #166534; }
+.ai-proposal .home-btn { width: 100%; }
+
+.super-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.super-figures small, .super-figures span { display: block; font-size: 13px; color: #64748b; }
+.super-figures strong { display: block; font-size: 26px; line-height: 1.35; }
+
+/* Product tiles: controls big enough for a thumb */
+@media (max-width: 980px) {
+  .portal-shell .portal-card button:not(.home-btn) { min-height: 40px; }
+}
+
+@media (max-width: 980px) {
+  .portal-shell .ai-panel { bottom: calc(68px + env(safe-area-inset-bottom)) !important; right: 12px !important; height: min(550px, calc(100dvh - 88px)) !important; }
 }

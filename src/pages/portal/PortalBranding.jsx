@@ -11,7 +11,7 @@ import { db, storage } from "../../firebase";
 import { useTenant } from "../../context/TenantContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { fileToDataUrl } from "../../utils/imageHelper";
+import { fileToDataUrl, shrinkPhoto } from "../../utils/imageHelper";
 import { CURRENCIES } from "../../config";
 
 const LUXURY_PALETTES = [
@@ -80,7 +80,8 @@ export default function PortalBranding() {
       if (businessId) {
         try {
           const storageRef = ref(storage, `businesses/${businessId}/${field}-${Date.now()}-${file.name}`);
-          await uploadBytes(storageRef, file);
+          // Logos keep their transparency; banners are photos and can be shrunk.
+          await uploadBytes(storageRef, field === "heroImageUrl" ? await shrinkPhoto(file, 1800) : file);
           resolvedUrl = await getDownloadURL(storageRef);
         } catch {
           resolvedUrl = await fileToDataUrl(file, maxWidth, maxHeight, quality, preserveTransparency);

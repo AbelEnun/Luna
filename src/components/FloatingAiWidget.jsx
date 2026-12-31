@@ -443,7 +443,7 @@ export default function FloatingAiWidget({
         <div
           role="dialog"
           aria-label={title}
-          className="luna-modal-pop"
+          className="luna-modal-pop ai-panel"
           style={{
             position: "fixed",
             bottom: "20px",
@@ -788,7 +788,7 @@ export default function FloatingAiWidget({
             )}
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", fontSize: "11.5px", color: "#64748b" }}>
-              <span>{t("aiPoweredByLuna", "Luna AI Assistant")}</span>
+              <span>Luna AI</span>
               {typeof footerAction === "function" ? footerAction(() => setOpen(false)) : footerAction}
             </div>
 

@@ -12,11 +12,10 @@ export default function PlatformHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navLinks = [
-    { href: "#directory", label: t("activeBoutiques", "Businesses") },
-    { href: "#industries", label: t("industries", "Industries") },
-    { href: "#features", label: t("features", "Features") },
+    { href: "#directory", label: t("navShops", "Shops") },
+    { href: "#sell", label: t("navSell", "Sell on Luna") },
     { href: "#pricing", label: t("pricing", "Pricing") },
-    { href: "#how-it-works", label: t("howItWorks", "How It Works") },
+    { href: "#faq", label: t("navQuestions", "Questions") },
   ];
 
   return (
@@ -69,7 +68,7 @@ export default function PlatformHeader() {
                 <Link to="/login" className="platform-signin-link">
                   {t("signIn", "Sign in")}
                 </Link>
-                <Link to="/register-business" className="btn platform-register-btn">
+                <Link to="/register-business" className="btn platform-register-btn hide-xs">
                   <span className="hide-xs">{t("registerBusiness", "Launch Store")}</span>
                   <span className="show-xs-only">{t("launchShort", "Launch")}</span>
                   <ArrowRight size={14} />

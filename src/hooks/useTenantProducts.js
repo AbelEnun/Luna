@@ -3,7 +3,7 @@ import { collection, onSnapshot, query, where, updateDoc, doc, serverTimestamp, 
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { useTenant } from "../context/TenantContext";
-import { fileToDataUrl } from "../utils/imageHelper";
+import { fileToDataUrl, shrinkPhoto } from "../utils/imageHelper";
 import { getBusinessEntitlements } from "../utils/trialHelper";
 
 // Cost prices live in businesses/{id}/product_costs because products are publicly readable.
@@ -101,14 +101,16 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
 
       for (const file of uploadedFiles) {
         try {
-          const fileRef = ref(storage, `businesses/${businessId}/${Date.now()}-${file.name}`);
-          await uploadBytes(fileRef, file);
+          const photo = await shrinkPhoto(file);
+          const fileRef = ref(storage, `businesses/${businessId}/${crypto.randomUUID()}`);
+          await uploadBytes(fileRef, photo, { contentType: photo.type, cacheControl: "public, max-age=31536000, immutable" });
           const url = await getDownloadURL(fileRef);
           imageUrls.push(url);
         } catch (storageErr) {
           console.warn("Storage upload bypassed (saving as compressed image):", storageErr);
           try {
-            const dataUrl = await fileToDataUrl(file);
+            // Stored inside the product record, which is limited to 1 MB, so keep it small.
+            const dataUrl = await fileToDataUrl(file, 700, 700, 0.7);
             imageUrls.push(dataUrl);
           } catch (compressErr) {
             console.error("Image conversion failed:", compressErr);

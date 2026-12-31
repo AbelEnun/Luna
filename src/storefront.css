@@ -130,8 +130,8 @@
 .sf-stepper button { width: 48px; height: 48px; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
 .sf-stepper button:disabled { opacity: 0.35; cursor: not-allowed; }
 .sf-stepper output { min-width: 32px; text-align: center; font-weight: 700; }
-.sf-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 18px; border-top: 1px solid #e2e8f0; font-size: 16px; }
-.sf-total strong { font-size: 24px; }
+.sf-total { display: flex; gap: 16px; justify-content: space-between; align-items: baseline; padding-top: 18px; border-top: 1px solid #e2e8f0; font-size: 16px; }
+.sf-total strong { font-size: 24px; white-space: nowrap; }
 .sf-done { text-align: center; padding-top: 32px; }
 .sf-done > svg { color: #15803d; margin: 0 auto; }
 .sf-done p { color: #475569; margin: 0 0 22px; }

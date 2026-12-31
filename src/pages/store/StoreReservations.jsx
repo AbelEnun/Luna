@@ -177,6 +177,9 @@ export default function StoreReservations() {
                   )}
                 </div>
 
+                {r.deliveryAddress && (
+                  <p style={{ margin: "0 0 10px", fontSize: "14px" }}><strong>{t("deliverTo", "Deliver to")}:</strong> {r.deliveryAddress}</p>
+                )}
                 {r.note && (
                   <p style={{ margin: "0 0 14px", fontSize: "13px", color: "#64748b", fontStyle: "italic", background: "#f8fafc", padding: "8px 12px", borderRadius: "6px" }}>
                     “{r.note}”

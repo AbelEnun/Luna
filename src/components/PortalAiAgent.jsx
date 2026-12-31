@@ -29,6 +29,12 @@ const ALLOWED_STORE_SETTINGS = new Set([
   "openingHours",
 ]);
 
+const showValue = (v) => {
+  if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "—";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  return Array.isArray(v) ? v.join(", ") : String(v);
+};
+
 function extractActionBlock(rawText = "") {
   const regex = /```(?:luna-action|json)?\s*\n?([\s\S]*?)```/gi;
   let match;
@@ -58,6 +64,9 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
   const { show } = useToast();
   const { t } = useLanguage();
   const [deletedIds, setDeletedIds] = useState({});
+  // Changes the assistant proposed. Nothing is saved until the owner presses Apply.
+  const [applied, setApplied] = useState({});
+  const proposals = useRef(new Map());
   const [photoPool, setPhotoPool] = useState([]);
   const photoPoolRef = useRef([]);
 
@@ -69,6 +78,24 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
   const trialInfo = getBoutiqueAgeAndTrial(business);
   const pkg = getPackage(business?.package);
 
+  const propose = (title, changes, run) => {
+    const id = crypto.randomUUID();
+    proposals.current.set(id, run);
+    return { kind: "confirm_change", id, title, changes };
+  };
+
+  const applyProposal = async (id) => {
+    setApplied((prev) => ({ ...prev, [id]: "busy" }));
+    try {
+      await proposals.current.get(id)();
+      proposals.current.delete(id);
+      setApplied((prev) => ({ ...prev, [id]: "done" }));
+    } catch (err) {
+      setApplied((prev) => ({ ...prev, [id]: undefined }));
+      show(err?.message || "Could not save the change.", "error");
+    }
+  };
+
   const findProduct = (id, titleMatch) => {
     if (id) {
       const byId = products.find((p) => p.id === id);
@@ -76,10 +103,12 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
     }
     if (titleMatch) {
       const needle = String(titleMatch).trim().toLowerCase();
-      return (
-        products.find((p) => (p.title || "").toLowerCase() === needle) ||
-        products.find((p) => (p.title || "").toLowerCase().includes(needle))
-      );
+      const exact = products.filter((p) => (p.title || "").toLowerCase() === needle);
+      const matches = exact.length ? exact : products.filter((p) => (p.title || "").toLowerCase().includes(needle));
+      if (matches.length > 1) {
+        throw new Error(`Several products match "${titleMatch}": ${matches.slice(0, 4).map((p) => p.title).join(", ")}. Which one do you mean?`);
+      }
+      return matches[0] || null;
     }
     return null;
   };
@@ -91,9 +120,15 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
     }
     if (matchText) {
       const needle = String(matchText).trim().toLowerCase();
-      return reservations.find((r) =>
+      const matches = reservations.filter((r) =>
         `${r.customerName || ""} ${r.productTitle || ""} ${r.status || ""}`.toLowerCase().includes(needle)
       );
+      const open = matches.filter((r) => ["requested", "confirmed"].includes(r.status || "requested"));
+      const candidates = open.length ? open : matches;
+      if (candidates.length > 1) {
+        throw new Error(`${candidates.length} orders match "${matchText}". Please name both the customer and the product.`);
+      }
+      return candidates[0] || null;
     }
     return null;
   };
@@ -111,7 +146,7 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
       return { cleanText: rawReply, actionResult: null };
     }
 
-    const fallbackText = cleanText || t("aiActionDoneDefault", "Done — I've processed that in your portal.");
+    const fallbackText = cleanText || t("aiProposalDefault", "Here is what I will change:");
 
     try {
       if (parsed.action === "create_product") {
@@ -245,17 +280,13 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
           }
         }
 
-        await updateProduct(target.id, updates);
-        show(`Updated "${target.title}"!`);
-        return {
-          cleanText: fallbackText,
-          actionResult: {
-            ok: true,
-            summary: `Updated "${target.title}"`,
-            to: `/portal/${slug}/products`,
-            linkLabel: "View Catalog",
-          },
-        };
+        const changes = Object.entries(updates).map(([key, value]) =>
+          key === "images" ? { key, from: `${target.images?.length || 0}`, to: `${value.length}` } : { key, from: showValue(target[key]), to: showValue(value) }
+        );
+        if (changes.length === 0) {
+          return { cleanText: fallbackText, actionResult: { ok: false, summary: "There was nothing to change." } };
+        }
+        return { cleanText: fallbackText, actionResult: propose(target.title, changes, () => updateProduct(target.id, updates)) };
       }
 
       if (parsed.action === "update_reservation_status") {
@@ -278,16 +309,13 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
           };
         }
 
-        await updateStatus(targetRes.id, nextStatus);
-        show(`Reservation for "${targetRes.productTitle}" marked ${nextStatus}!`);
         return {
           cleanText: fallbackText,
-          actionResult: {
-            ok: true,
-            summary: `Marked ${targetRes.customerName || "Customer"}'s "${targetRes.productTitle}" reservation as ${nextStatus}`,
-            to: `/portal/${slug}/reservations`,
-            linkLabel: "View Orders",
-          },
+          actionResult: propose(
+            `${targetRes.customerName || "Customer"} · ${targetRes.productTitle}`,
+            [{ key: "status", from: targetRes.status || "requested", to: nextStatus }],
+            () => updateStatus(targetRes.id, nextStatus)
+          ),
         };
       }
 
@@ -306,19 +334,13 @@ export default function PortalAiAgent({ pendingReservations = 0, unreadCount = 0
             actionResult: { ok: false, summary: "No valid store settings fields provided." },
           };
         }
-        await updateDoc(doc(db, "businesses", businessId), {
-          ...cleanUpdates,
-          updatedAt: serverTimestamp(),
-        });
-        show("Storefront settings updated!");
         return {
           cleanText: fallbackText,
-          actionResult: {
-            ok: true,
-            summary: `Updated store settings (${Object.keys(cleanUpdates).join(", ")})`,
-            to: `/portal/${slug}/branding`,
-            linkLabel: "View Branding",
-          },
+          actionResult: propose(
+            business?.name || "Store",
+            Object.entries(cleanUpdates).map(([key, value]) => ({ key, from: showValue(business?.[key]), to: showValue(value) })),
+            () => updateDoc(doc(db, "businesses", businessId), { ...cleanUpdates, updatedAt: serverTimestamp() })
+          ),
         };
       }
 
@@ -417,6 +439,7 @@ Supported JSON action schemas:
 {"action":"delete_product","productId":"","titleMatch":"Item Name"}
 \`\`\`
 
+The owner sees every update as a proposal with old and new values and must press "Apply change" before it is saved. So say what you are proposing; never say an update is already done.
 Do NOT emit an action block for general advice or questions. Never mention internal JSON syntax to the user.`,
     }),
     [business, pkg, trialInfo.trialDaysRemaining, pendingReservations, unreadCount, storeUrl, products, reservations]
@@ -475,6 +498,28 @@ Do NOT emit an action block for general advice or questions. Never mention inter
       onAssistantReply={handleAssistantReply}
       renderActionResult={(res, close) => {
         if (!res) return null;
+        if (res.kind === "confirm_change") {
+          const state = applied[res.id];
+          return (
+            <div className="ai-proposal">
+              <strong>{res.title}</strong>
+              <ul>
+                {res.changes.map((c) => (
+                  <li key={c.key}><span>{c.key}</span> <s>{c.from}</s> → <b>{c.to}</b></li>
+                ))}
+              </ul>
+              {state === "done" ? (
+                <em><CheckCircle2 size={14} /> {t("aiSaved", "Saved")}</em>
+              ) : proposals.current.has(res.id) ? (
+                <button type="button" className="home-btn primary" disabled={state === "busy"} onClick={() => applyProposal(res.id)}>
+                  {state === "busy" ? t("saving", "Saving…") : t("aiApply", "Apply change")}
+                </button>
+              ) : (
+                <em>{t("aiExpired", "Not saved. Ask again to make this change.")}</em>
+              )}
+            </div>
+          );
+        }
         if (res.kind === "confirm_delete") {
           const done = Boolean(deletedIds[res.productId]);
           return (

@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  collection, onSnapshot, doc, updateDoc, deleteDoc, serverTimestamp, setDoc, getDoc
+  collection, onSnapshot, doc, updateDoc, deleteDoc, serverTimestamp, setDoc, getDoc, writeBatch
 } from "firebase/firestore";
 import {
   ShieldCheck, Building, Store, ExternalLink, CheckCircle,
@@ -17,12 +17,14 @@ import { PACKAGES, APPLICATION_STATUS, getPackage, money } from "../../config";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import LanguageSwitcher from "../../components/LanguageSwitcher";
 import SuperAdminSupportInbox from "./SuperAdminSupportInbox";
-import { getBoutiqueAgeAndTrial } from "../../utils/trialHelper";
+import SuperOverview from "../../components/SuperOverview";
+import { getBoutiqueAgeAndTrial, getBusinessEntitlements } from "../../utils/trialHelper";
+import "../../portal.css";
 
 const NAV_ITEMS = [
   { id: "Overview",              label: "Overview",              icon: BarChart2 },
   { id: "Pending Applications",  label: "Pending Applications",  icon: Clock,    badge: true },
-  { id: "All Businesses",        label: "All Boutiques",         icon: Building },
+  { id: "All Businesses",        label: "All Businesses",         icon: Building },
   { id: "Platform Users",        label: "Platform Users",        icon: Users },
   { id: "Revenue & Pricing",     label: "Revenue & Pricing",     icon: DollarSign, badge: "payments" },
   { id: "Support Inbox",         label: "Support Inbox",         icon: MessageSquare, badge: "support" },
@@ -178,9 +180,14 @@ export default function SuperAdmin() {
     const pending   = businesses.filter((b) => b.status === "pending");
     const rejected  = businesses.filter((b) => b.status === "rejected");
     const suspended = businesses.filter((b) => b.status === "suspended");
-    const overdue   = businesses.filter((b) => b.subscriptionStatus === "overdue");
+    const overdue   = approved.filter((b) => getBusinessEntitlements(b).isOverdue);
     const upgradeRequested = businesses.filter((b) => !!b.upgradeRequested);
-    const mrr = approved.reduce((sum, b) => sum + (getPackage(b.package)?.price || 0), 0);
+    // Only shops with a paid, unexpired plan are revenue; free trials are not.
+    const paying = approved.filter((b) => getBusinessEntitlements(b).isPaidActive);
+    const mrr = paying.reduce((sum, b) => {
+      const pkg = getPackage(b.package);
+      return sum + (b.billingCycle === "annual" ? Math.round(pkg.annualPrice / 12) : pkg.price);
+    }, 0);
     const arr = mrr * 12;
     const expectedMrr = businesses.filter((b) => b.status === "approved" || b.status === "active" || b.status === "suspended")
       .reduce((sum, b) => sum + (getPackage(b.package)?.price || 0), 0);
@@ -189,10 +196,10 @@ export default function SuperAdmin() {
       count: approved.filter((b) => b.package === pkg.id).length,
     }));
     // Trial tracking
-    const inTrial     = businesses.filter((b) => getBoutiqueAgeAndTrial(b).isTrial);
-    const trialExpired = businesses.filter((b) => getBoutiqueAgeAndTrial(b).isTrialExpired);
+    const inTrial     = approved.filter((b) => getBoutiqueAgeAndTrial(b).isTrial && !getBusinessEntitlements(b).isPaidActive);
+    const trialExpired = approved.filter((b) => getBusinessEntitlements(b).isLockedByTrial);
     return {
-      approved, pending, rejected, suspended, overdue,
+      approved, paying, pending, rejected, suspended, overdue,
       upgradeRequested, mrr, arr, expectedMrr, byPackage,
       total: businesses.length,
       inTrial, trialExpired,
@@ -271,7 +278,7 @@ export default function SuperAdmin() {
         ...updates,
         updatedAt: serverTimestamp(),
       });
-      show("Boutique settings updated!");
+      show("Business settings updated!");
       if (inspectBiz && inspectBiz.id === bizId) {
         setInspectBiz((cur) => ({ ...cur, ...updates }));
       }
@@ -314,13 +321,15 @@ export default function SuperAdmin() {
       const periodDays = nextCycle === "annual" ? 365 : 30;
       const nextEndDate = new Date(baseMs + periodDays * 86400000);
 
-      await updateDoc(doc(db, "payment_proofs", proof.id), {
+      // Both changes are saved together, so a receipt is never approved without the plan starting.
+      const batch = writeBatch(db);
+      batch.update(doc(db, "payment_proofs", proof.id), {
         status: "approved",
         reviewedAt: serverTimestamp(),
         reviewedBy: user?.uid || "",
       });
 
-      await updateDoc(doc(db, "businesses", proof.businessId), {
+      batch.update(doc(db, "businesses", proof.businessId), {
         subscriptionStatus: "active",
         package: nextPkgId,
         billingCycle: nextCycle,
@@ -331,6 +340,7 @@ export default function SuperAdmin() {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
 
       show(`Payment verified & ${proof.businessName || "business"} activated on ${getPackage(nextPkgId)?.name} plan!`);
       if (receiptPreview?.id === proof.id) setReceiptPreview(null);
@@ -364,7 +374,7 @@ export default function SuperAdmin() {
     if (!deleteTarget) return;
     try {
       await deleteDoc(doc(db, "businesses", deleteTarget.id));
-      show(`Boutique "${deleteTarget.name}" deleted permanently.`);
+      show(`Business "${deleteTarget.name}" deleted permanently.`);
       if (inspectBiz?.id === deleteTarget.id) setInspectBiz(null);
       setDeleteTarget(null);
     } catch (err) {
@@ -605,6 +615,7 @@ export default function SuperAdmin() {
             {metrics.pending.length > 0 && (
               <button
                 type="button"
+                className="superadmin-header-extra"
                 onClick={() => setActiveTab("Pending Applications")}
                 style={{
                   display: "inline-flex",
@@ -626,6 +637,7 @@ export default function SuperAdmin() {
             {pendingProofs.length > 0 && (
               <button
                 type="button"
+                className="superadmin-header-extra"
                 onClick={() => setActiveTab("Revenue & Pricing")}
                 style={{
                   display: "inline-flex",
@@ -647,7 +659,7 @@ export default function SuperAdmin() {
 
             <button
               type="button"
-              className="logout-btn"
+              className="logout-btn superadmin-header-extra"
               onClick={() => setConfirmSignOut(true)}
             >
               <LogOut size={14} /> {t("signOut", "Sign out")}
@@ -661,142 +673,16 @@ export default function SuperAdmin() {
               TAB 1: OVERVIEW
              ══════════════════════════════════════ */}
           {activeTab === "Overview" && (
-            <div>
-              {/* Top Metric Cards */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "18px", marginBottom: "32px" }}>
-                <div className="kpi-card" style={{ borderLeft: "4px solid #18392f", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    {t("monthlyRecurringRevenue", "Platform Monthly Revenue")}
-                  </span>
-                  <strong style={{ fontSize: "26px", color: "#18392f", display: "block", marginBottom: "2px" }}>
-                    {money(metrics.mrr, "ETB")}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "#64748b" }}>ARR Run Rate: {money(metrics.arr, "ETB")}</span>
-                </div>
-
-                <div className="kpi-card" style={{ borderLeft: "4px solid #16a34a", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    {t("activeBoutiquesCount", "Live Active Businesses")}
-                  </span>
-                  <strong style={{ fontSize: "26px", color: "#16a34a", display: "block", marginBottom: "2px" }}>
-                    {metrics.approved.length}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "#64748b" }}>{t("statusApproved", "Approved")}</span>
-                </div>
-
-                <div className="kpi-card" style={{ borderLeft: "4px solid #f59e0b", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    {t("pendingApprovalsCount", "Pending Applications")}
-                  </span>
-                  <strong style={{ fontSize: "26px", color: "#f59e0b", display: "block", marginBottom: "2px" }}>
-                    {metrics.pending.length}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "#64748b" }}>{t("statusPending", "Awaiting Decision")}</span>
-                </div>
-
-                <div className="kpi-card" style={{ borderLeft: "4px solid #6366f1", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    {t("totalUsersCount", "Platform Users")}
-                  </span>
-                  <strong style={{ fontSize: "26px", color: "#4f46e5", display: "block", marginBottom: "2px" }}>
-                    {usersList.length}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "#64748b" }}>{t("platformUsers", "Registered Accounts")}</span>
-                </div>
-
-                {/* Free Trial KPI Card */}
-                <div className="kpi-card" style={{ borderLeft: "4px solid #0891b2", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    🎁 {t("freeTrial", "Free Trial (30-Day)")}
-                  </span>
-                  <strong style={{ fontSize: "26px", color: "#0891b2", display: "block", marginBottom: "2px" }}>
-                    {businesses.filter((b) => getBoutiqueAgeAndTrial(b).isTrial).length}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "#64748b" }}>
-                    {businesses.filter((b) => getBoutiqueAgeAndTrial(b).isTrialExpired).length} {t("trialExpiredBadge", "Trial Expired")}
-                  </span>
-                </div>
-              </div>
-
-              {/* Two Column Grid */}
-              <div className="superadmin-grid-2">
-                {/* Platform Health */}
-                <div style={{ background: "#ffffff", padding: "24px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
-                  <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "#0f172a" }}>
-                    Platform Health &amp; Subscriptions
-                  </h3>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#f0fdf4", borderRadius: "8px" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 600, color: "#166534" }}>Active MRR</span>
-                      <strong style={{ fontSize: "16px", color: "#15803d" }}>{money(metrics.mrr, "ETB")}</strong>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#f8fafc", borderRadius: "8px" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 600, color: "#334155" }}>Overdue Subscriptions</span>
-                      <span style={{ fontSize: "14px", fontWeight: 700, color: metrics.overdue.length > 0 ? "#dc2626" : "#64748b" }}>
-                        {metrics.overdue.length} boutiques
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#f8fafc", borderRadius: "8px" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 600, color: "#334155" }}>Suspended Boutiques</span>
-                      <span style={{ fontSize: "14px", fontWeight: 700, color: metrics.suspended.length > 0 ? "#ea580c" : "#64748b" }}>
-                        {metrics.suspended.length} boutiques
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#f8fafc", borderRadius: "8px" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 600, color: "#334155" }}>Upgrade Requests</span>
-                      <span style={{ fontSize: "14px", fontWeight: 700, color: metrics.upgradeRequested.length > 0 ? "#7c3aed" : "#64748b" }}>
-                        {metrics.upgradeRequested.length} pending
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Recent Applications Feed */}
-                <div style={{ background: "#ffffff", padding: "24px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-                    <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                      Pending Review Queue ({metrics.pending.length})
-                    </h3>
-                    <button type="button" onClick={() => setActiveTab("Pending Applications")} style={{ background: "none", border: "none", color: "#18392f", fontWeight: 700, fontSize: "13px", cursor: "pointer" }}>
-                      View all →
-                    </button>
-                  </div>
-
-                  {metrics.pending.length === 0 ? (
-                    <div style={{ textAlign: "center", padding: "40px 0", color: "#64748b", fontSize: "14px" }}>
-                      No pending applications right now.
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                      {metrics.pending.slice(0, 4).map((b) => (
-                        <div key={b.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px", borderRadius: "8px", border: "1px solid #f1f5f9" }}>
-                          <div>
-                            <strong style={{ display: "block", fontSize: "14px", color: "#0f172a" }}>{b.name}</strong>
-                            <span style={{ fontSize: "12px", color: "#64748b" }}>{b.category} · {b.email}</span>
-                          </div>
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            <button
-                              type="button"
-                              onClick={() => approve(b)}
-                              style={{ padding: "6px 12px", background: "#16a34a", color: "#fff", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
-                            >
-                              {t("approve", "Approve")}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setRejectModal(b)}
-                              style={{ padding: "6px 12px", background: "#fee2e2", color: "#dc2626", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
-                            >
-                              {t("reject", "Reject")}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <SuperOverview
+              metrics={metrics}
+              users={usersList.length}
+              pendingProofs={pendingProofs}
+              supportUnread={supportUnread}
+              onApprove={approve}
+              onReject={setRejectModal}
+              onApproveUpgrade={approveUpgrade}
+              onOpen={setActiveTab}
+            />
           )}
 
           {/* ══════════════════════════════════════
@@ -1053,7 +939,7 @@ export default function SuperAdmin() {
                                   <button
                                     type="button"
                                     onClick={() => setDeleteTarget(biz)}
-                                    title="Delete boutique"
+                                    title="Delete business"
                                     style={{
                                       padding: "6px 8px",
                                       background: "none",
@@ -1143,7 +1029,7 @@ export default function SuperAdmin() {
                           <th>{t("account", "User")}</th>
                           <th>{t("email", "Email")}</th>
                           <th>{t("userRoleAdmin", "Role")}</th>
-                          <th>{t("boutiqueNameCol", "Associated Boutique")}</th>
+                          <th>{t("boutiqueNameCol", "Associated Business")}</th>
                           <th>{t("dateCol", "Joined")}</th>
                           <th style={{ textAlign: "right" }}>{t("actionsCol", "Assign Role")}</th>
                         </tr>
@@ -1459,7 +1345,7 @@ export default function SuperAdmin() {
                       </div>
 
                       <div style={{ padding: "10px 14px", background: "#f8fafc", borderRadius: "8px", display: "flex", justifyContent: "space-between", fontSize: "13px" }}>
-                        <span style={{ color: "#64748b" }}>Active Boutiques:</span>
+                        <span style={{ color: "#64748b" }}>Active Businesses:</span>
                         <strong style={{ color: "#0f172a" }}>{count} ({money(revenue, "ETB")}/mo)</strong>
                       </div>
                     </div>
@@ -1492,7 +1378,7 @@ export default function SuperAdmin() {
                   Platform Settings &amp; Billing Instructions
                 </h2>
                 <p style={{ color: "#64748b", fontSize: "14px", margin: 0 }}>
-                  Configure what boutiques see when making payments or reaching support.
+                  Configure what businesses see when making payments or reaching support.
                 </p>
               </div>
 
@@ -1607,7 +1493,7 @@ export default function SuperAdmin() {
                       Subscription Payment Instructions
                     </label>
                     <p style={{ fontSize: "12.5px", color: "#64748b", margin: "0 0 10px" }}>
-                      Displayed in boutique portals when owners are in trial or overdue. Specify Commercial Bank of Ethiopia (CBE), Telebirr, or Awash bank details.
+                      Displayed in business portals when owners are in trial or overdue. Specify Commercial Bank of Ethiopia (CBE), Telebirr, or Awash bank details.
                     </p>
                     <textarea
                       rows={5}

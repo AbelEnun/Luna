@@ -1,81 +1,67 @@
-# Boutique ERP
+# Luna
 
-A multi-tenant boutique storefront and business portal built with React, Vite, Firebase Authentication, Cloud Firestore, and Cloud Storage.
+Online stores for small businesses in Ethiopia. Each business gets a public store, a portal for products, orders and customer messages, and an AI helper. Customers reserve online and pay the shop in person. The interface is in English, Amharic, Tigrinya and Afaan Oromo.
 
-> **Development status:** This is an early application, not a production-ready ERP. It currently provides product catalogs, customer wishlists, reservation requests, tenant chat, basic business branding, and a portal dashboard. Procurement, sales/POS, accounting, payments, role-based staff administration, audit history, and automated security-rule tests are not implemented. The current Firebase rules also need tenant-isolation work before handling real customer or business data.
+Built with React, Vite and Firebase (Authentication, Firestore, Storage). AI requests go to a separate Cloudflare Worker, whose code is not in this repository.
 
 ## Run locally
 
-1. Create a Firebase project and enable Email/Password and Google Authentication, Firestore, and Storage.
-2. Copy `.env.example` to `.env` and set the Firebase web app values.
-3. Install dependencies and start Vite:
+1. Copy `.env.example` to `.env` and fill in the Firebase web app values.
+2. `npm install`
+3. `npm run dev`
 
-   ```sh
-   npm install
-   npm run dev
-   ```
+`VITE_*` values are shipped to every visitor's browser. Never put service-account keys or other secrets in them.
 
-4. Build the production bundle with `npm run build`.
-5. Run Firebase authorization tests with `npm run test:rules`. The first run downloads the Firestore and Storage emulators and requires a supported local Java runtime.
+## Checks
 
-The app reads Firebase settings from `VITE_FIREBASE_*` variables in [src/firebase.js](src/firebase.js). Never put service-account credentials or other server secrets in Vite environment variables; `VITE_*` values are shipped to browsers.
+| Command | What it covers |
+| --- | --- |
+| `npm run build` | Production build |
+| `npm run test:unit` | Sales figures, storefront helpers, translations present in all languages |
+| `npm run test:rules` | Firestore and Storage permissions, on local emulators (needs Java 17 or newer) |
 
-## Current routes
+[CI](.github/workflows/ci.yml) runs the same checks.
 
-- `/` — platform landing page
-- `/register-business` — business registration and plan selection
-- `/login` — customer and business account sign-in
-- `/store/:slug` — public tenant storefront
-- `/portal/:slug` — tenant operations portal
-- `/super-admin` — platform administration
+## Routes
 
-The old `/admin` route redirects to the current user's business portal. Tenant selection and storefront settings are handled by [src/context/TenantContext.jsx](src/context/TenantContext.jsx); Firebase authentication and user/business lookup are handled by [src/context/AuthContext.jsx](src/context/AuthContext.jsx).
+- `/` and `/platform`: Luna home and shop directory
+- `/register-business`: apply for a store
+- `/login`: sign in
+- `/store/:slug`: public store
+- `/portal/:slug`: owner's portal
+- `/super-admin`: platform administration
 
-## Current capabilities
+## Data
 
-- Public catalog browsing, category/search filters, and product detail pages
-- Customer wishlist, reservation requests, and tenant-specific chat
-- Business product management and basic reservation status updates
-- Storefront branding and a basic operations overview
-- Demo storefront data for the `atelier-22` fallback
+| Path | Who can read it |
+| --- | --- |
+| `businesses/{id}` and `products` | Everyone, so keep private fields out |
+| `businesses/{id}/product_costs` | The shop's members and platform admins |
+| `businesses/{id}/reservations`, `chats` | The customer concerned, the shop and platform admins |
 
-The package selection is currently informational. There is no payment processing, accounting ledger, purchase-order workflow, or server-enforced package entitlement system.
+A reservation is only accepted when its price and title match the product. Rules are in [firestore.rules](firestore.rules) and [storage.rules](storage.rules).
 
-## Firebase deployment
+Products saved before `product_costs` existed still hold a public cost price. It is moved the first time a member of that shop opens the portal.
 
-After reviewing and testing the rules against the intended authorization model, deploy with Firebase CLI:
+To make someone a platform admin, create `super_admins/{their auth uid}` in the Firebase console.
 
-```sh
-npm install -g firebase-tools
-firebase login
-firebase use --add
-firebase deploy --only firestore:rules,storage
-```
+## Release
 
-Hosting is configured to serve the Vite `dist` output and route application paths to `index.html` in [firebase.json](firebase.json). Build first, then deploy hosting with:
+Release the site and the rules together: the older site cannot save products under the current rules.
 
-```sh
-npm run build
-firebase deploy --only hosting
-```
+1. Run the checks above.
+2. Export a Firestore backup.
+3. Deploy the site, then straight away `npx firebase deploy --only firestore:rules,storage`.
+4. As a test owner, add a product with a photo. As a test customer, reserve it. Confirm the order appears in the portal.
 
-The rules now scope customer reservations and chats to their customer, restrict tenant operations to approved business members, and scope business image writes. Business documents and storefront product documents are still publicly readable; they include internal identifiers and product fields such as cost and SKU. Split public business/catalog data from private membership and inventory records before storing real business data. Platform administrators must be provisioned through a trusted process; client-side admin bootstrap is intentionally disabled. For development, a project administrator can create a `super_admins/{firebase-auth-uid}` document in the Firebase console.
+[vercel.json](vercel.json) and [firebase.json](firebase.json) both send every path to the app, so either host works.
 
-## ERP delivery sequence
+## Not built yet
 
-1. Stabilize the current app and keep its documentation/build behavior accurate.
-2. Define and test tenant authorization, privacy boundaries, and administrator provisioning.
-3. Agree the ERP domain model and safe migration approach.
-4. Add inventory movements, stock controls, suppliers, purchasing, and receiving.
-5. Add the agreed order/POS, customer service, and fulfillment workflows.
-6. Add auditable finance summaries and subscription entitlements; choose payment integration only after provider and reconciliation requirements are settled.
-7. Establish automated tests, monitoring, backups/recovery, staging, and release acceptance checks.
-
-## Main code areas
-
-- [src/App.jsx](src/App.jsx) — routes and tenant wrappers
-- [src/pages/store/](src/pages/store) — storefront customer flows
-- [src/pages/portal/](src/pages/portal) — business portal workflows
-- [src/hooks/](src/hooks) — Firebase data subscriptions and mutations
-- [src/context/](src/context) — authentication, tenant, shop, and toast state
-- [firestore.rules](firestore.rules) and [storage.rules](storage.rules) — Firebase authorization rules
+- Order alerts outside the portal (Telegram, SMS or email)
+- Product previews when a store link is shared
+- Reserving without an account
+- Staff accounts, although plans mention staff limits
+- Plan limits enforced by the server; they are checked only in the browser
+- Online payment; plan payments are approved by hand from an uploaded receipt
+- Error monitoring and scheduled backups

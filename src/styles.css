@@ -7,8 +7,8 @@
   --green: #18392f;
   --brass: #a8874f;
   --alert: #b3412e;
-  --display: "Bodoni Moda", "Didot", Georgia, serif;
-  --body: "Hanken Grotesk", system-ui, sans-serif;
+  --display: "Bodoni Moda", "Noto Serif Ethiopic", "Didot", Georgia, serif;
+  --body: "Hanken Grotesk", "Noto Sans Ethiopic", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -2689,6 +2689,17 @@ input, select, textarea { font: inherit; color: inherit; background: #fff; borde
   .superadmin-sidebar {
     transform: translateX(-100%);
   }
+  .superadmin-sidebar:not(.open) {
+    box-shadow: none;
+    visibility: hidden;
+  }
+  /* the menu and the overview already carry these on small screens */
+  .superadmin-header-extra {
+    display: none !important;
+  }
+  .superadmin-header {
+    flex-wrap: nowrap;
+  }
   .superadmin-sidebar.open {
     transform: translateX(0);
   }
@@ -2774,6 +2785,10 @@ input, select, textarea { font: inherit; color: inherit; background: #fff; borde
 
 .platform-mobile-drawer.open {
   transform: translateX(0);
+}
+.platform-mobile-drawer:not(.open) {
+  visibility: hidden;
+  box-shadow: none;
 }
 
 .platform-drawer-link {

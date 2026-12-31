@@ -56,3 +56,26 @@ export async function fileToDataUrl(
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Shrinks a photo before upload so shoppers on slow connections are not sent the camera original.
+ * Falls back to the original file if the browser cannot read it.
+ */
+export async function shrinkPhoto(file, maxSide = 1400, quality = 0.8) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff"; // JPEG has no transparency
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}

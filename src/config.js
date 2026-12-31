@@ -6,7 +6,7 @@ export const PACKAGES = [
     features: [
       "Up to 30 catalog items", "Public storefront link (/store/:slug)",
       "Order & pickup hold requests", "Real-time 1-on-1 customer chat",
-      "Trilingual UI (EN · አማ · ትግ)", "Email & portal support",
+      "4 languages: English, አማርኛ, ትግርኛ, Afaan Oromoo", "Email & portal support",
     ],
     limits: { products: 30, staff: 1 }, popular: false,
   },
@@ -15,7 +15,7 @@ export const PACKAGES = [
     tagline: "For growing businesses scaling sales & inventory",
     price: 999, annualPrice: 9990, currency: "ETB", billingCycle: "month", color: "#18392f",
     features: [
-      "Up to 200 catalog items", "Saved wishlist & quick reserve modal",
+      "Up to 200 catalog items", "Customers can save items for later",
       "Custom logo, hero banner & accent color", "AI storefront & business portal assistant",
       "Inventory valuation analytics", "Priority support",
     ],
