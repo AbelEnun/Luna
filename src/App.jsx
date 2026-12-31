@@ -6,12 +6,12 @@ import { TenantProvider, useTenant } from "./context/TenantContext";
 import { getBusinessEntitlements } from "./utils/trialHelper";
 import { recordStoreNavigationOrigin } from "./utils/navOrigin";
 import { useLanguage } from "./context/LanguageContext";
-import PlatformHome from "./pages/PlatformHome";
 import StoreHeader from "./components/StoreHeader";
 import StoreFooter from "./components/StoreFooter";
 import NotFound from "./pages/NotFound";
 import { useAuth } from "./context/AuthContext";
 
+const PlatformHome = lazy(() => import("./pages/PlatformHome"));
 const RegisterBusiness = lazy(() => import("./pages/RegisterBusiness"));
 const Login = lazy(() => import("./pages/Login"));
 const AccountSettings = lazy(() => import("./pages/AccountSettings"));

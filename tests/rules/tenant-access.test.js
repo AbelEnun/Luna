@@ -8,13 +8,16 @@ import {
 import {
   addDoc,
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from "firebase/firestore";
 import { ref, uploadBytes } from "firebase/storage";
@@ -155,6 +158,51 @@ test("profiles and tenant products have the intended read/write boundaries", asy
   await assertFails(updateDoc(doc(stranger, ...productPath), { price: 1 }));
   await assertSucceeds(updateDoc(doc(owner, ...productPath), { price: 120 }));
   await assertSucceeds(updateDoc(doc(staff, ...productPath), { price: 130 }));
+});
+
+test("cost prices and unpublished products stay private to the shop", async () => {
+  await seedBusiness();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "businesses", "shop-a", "products", "legacy"), { title: "Old", published: true, costPrice: 40, stockQuantity: 2 });
+    await setDoc(doc(db, "businesses", "shop-a", "products", "draft"), { title: "Draft", published: false });
+  });
+  const owner = testEnv.authenticatedContext("owner").firestore();
+  const visitor = testEnv.unauthenticatedContext().firestore();
+  const stranger = testEnv.authenticatedContext("customer-b").firestore();
+  const products = (db) => collection(db, "businesses", "shop-a", "products");
+  const cost = (db) => doc(db, "businesses", "shop-a", "product_costs", "piece-a");
+
+  await assertSucceeds(getDocs(query(products(visitor), where("published", "==", true))));
+  await assertFails(getDocs(products(visitor)));
+  await assertFails(getDoc(doc(products(stranger), "draft")));
+  await assertSucceeds(getDocs(products(owner)));
+
+  await assertSucceeds(setDoc(cost(owner), { costPrice: 60, updatedAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(cost(owner)));
+  await assertFails(getDoc(cost(visitor)));
+  await assertFails(getDoc(cost(stranger)));
+  await assertFails(setDoc(cost(stranger), { costPrice: 1 }));
+
+  await assertFails(setDoc(doc(products(owner), "leaky"), { title: "Leaky", published: true, costPrice: 5 }));
+  await assertSucceeds(updateDoc(doc(products(owner), "legacy"), { stockQuantity: 1 }));
+  await assertFails(updateDoc(doc(products(owner), "legacy"), { costPrice: 41 }));
+  await assertSucceeds(updateDoc(doc(products(owner), "legacy"), { costPrice: deleteField() }));
+});
+
+test("only a super admin can change another user's role label", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "super_admins", "root"), { role: "platform_owner" });
+    await setDoc(doc(db, "users", "customer-a"), { name: "A", email: "a@example.test", role: "customer" });
+  });
+  const root = testEnv.authenticatedContext("root").firestore();
+  const stranger = testEnv.authenticatedContext("customer-b").firestore();
+  const own = testEnv.authenticatedContext("customer-a").firestore();
+  await assertSucceeds(updateDoc(doc(root, "users", "customer-a"), { role: "business_owner" }));
+  await assertFails(updateDoc(doc(root, "users", "customer-a"), { email: "x@example.test" }));
+  await assertFails(updateDoc(doc(stranger, "users", "customer-a"), { role: "customer" }));
+  await assertFails(updateDoc(doc(own, "users", "customer-a"), { role: "super_admin" }));
 });
 
 test("reservations are private to their customer and approved business members", async () => {

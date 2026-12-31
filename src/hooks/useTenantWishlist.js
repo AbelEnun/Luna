@@ -68,5 +68,5 @@ export function useTenantWishlist() {
     [user, businessId, ids]
   );
 
-  return { ids, loading, error, toggle };
+  return { ids, count: ids.size, loading, error, toggle };
 }

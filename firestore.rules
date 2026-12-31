@@ -81,8 +81,24 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
 
       match /products/{productId} {
-        allow read: if true;
-        allow create, update, delete: if isSuperAdmin() || isBusinessMember(businessId);
+        allow read: if resource.data.published == true || isSuperAdmin() || isBusinessMember(businessId);
+        // Products are public, so cost prices must never be written here.
+        allow create: if (isSuperAdmin() || isBusinessMember(businessId))
+          && !("costPrice" in request.resource.data);
+        // Older products may still hold a cost price: it can be kept or removed, not changed.
+        allow update: if (isSuperAdmin() || isBusinessMember(businessId))
+          && (
+            !("costPrice" in request.resource.data)
+            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(["costPrice"])
+          );
+        allow delete: if isSuperAdmin() || isBusinessMember(businessId);
+      }
+
+      match /product_costs/{productId} {
+        allow read, delete: if isSuperAdmin() || isBusinessMember(businessId);
+        allow create, update: if (isSuperAdmin() || isBusinessMember(businessId))
+          && request.resource.data.keys().hasOnly(["costPrice", "updatedAt"])
+          && request.resource.data.costPrice is number;
       }
 
       match /reservations/{reservationId} {
@@ -178,7 +194,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "name", "email", "role", "lastSeen", "businessId", "businessSlug", "updatedAt"
         ])
-        && (request.resource.data.role in ["customer", "business_owner"] || isSuperAdmin());
+        && (request.resource.data.role in ["customer", "business_owner"] || isSuperAdmin())
+        || (
+          isSuperAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["role", "updatedAt"])
+          && request.resource.data.role in ["customer", "business_owner"]
+        );
       allow delete: if isSuperAdmin();
 
       match /wishlist/{docId} {

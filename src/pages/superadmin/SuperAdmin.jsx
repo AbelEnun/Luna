@@ -1193,7 +1193,8 @@ export default function SuperAdmin() {
                                 >
                                   <option value="customer">Customer</option>
                                   <option value="business_owner">Business Owner</option>
-                                  <option value="super_admin">Super Admin</option>
+                                  {/* Admin access comes from the super_admins collection, not this label */}
+                                  {u.role === "super_admin" && <option value="super_admin" disabled>Super Admin</option>}
                                 </select>
                               </td>
                             </tr>
@@ -1625,7 +1626,7 @@ export default function SuperAdmin() {
                       rows={3}
                       value={supportContact}
                       onChange={(e) => setSupportContact(e.target.value)}
-                      placeholder="e.g. For platform help, message WhatsApp +251 91 123 4567 or email abelenun25@gmail.com."
+                      placeholder="e.g. For platform help, message WhatsApp +251 91 123 4567 or email support@example.com."
                       style={{ width: "100%", padding: "12px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px", boxSizing: "border-box", fontFamily: "inherit" }}
                     />
                   </div>

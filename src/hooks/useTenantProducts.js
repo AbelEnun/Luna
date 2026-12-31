@@ -1,14 +1,18 @@
-import { useEffect, useState, useCallback } from "react";
-import { collection, onSnapshot, query, where, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from "firebase/firestore";
+import { useEffect, useMemo, useState, useCallback } from "react";
+import { collection, onSnapshot, query, where, updateDoc, doc, serverTimestamp, writeBatch, deleteField } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { useTenant } from "../context/TenantContext";
 import { fileToDataUrl } from "../utils/imageHelper";
 import { getBusinessEntitlements } from "../utils/trialHelper";
 
+// Cost prices live in businesses/{id}/product_costs because products are publicly readable.
+const costRef = (businessId, productId) => doc(db, "businesses", businessId, "product_costs", productId);
+
 export function useTenantProducts({ publishedOnly = false } = {}) {
   const { business, businessId } = useTenant();
-  const [items, setItems] = useState([]);
+  const [products, setItems] = useState([]);
+  const [costs, setCosts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -41,6 +45,36 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
 
     return () => unsubscribe();
   }, [businessId, publishedOnly]);
+
+  useEffect(() => {
+    setCosts(null);
+    if (!businessId || publishedOnly) return;
+    return onSnapshot(
+      collection(db, "businesses", businessId, "product_costs"),
+      (snapshot) => setCosts(new Map(snapshot.docs.map((d) => [d.id, d.data().costPrice]))),
+      (err) => console.warn("Could not load cost prices:", err)
+    );
+  }, [businessId, publishedOnly]);
+
+  // Older products still carry costPrice publicly: move it across when a shop member opens the portal.
+  useEffect(() => {
+    if (!businessId || publishedOnly || !costs) return;
+    const legacy = products.filter((p) => p.costPrice !== undefined).slice(0, 200);
+    if (legacy.length === 0) return;
+    const batch = writeBatch(db);
+    legacy.forEach((p) => {
+      if (!costs.has(p.id)) {
+        batch.set(costRef(businessId, p.id), { costPrice: Number(p.costPrice) || 0, updatedAt: serverTimestamp() });
+      }
+      batch.update(doc(db, "businesses", businessId, "products", p.id), { costPrice: deleteField() });
+    });
+    batch.commit().catch((err) => console.warn("Could not move cost prices:", err));
+  }, [businessId, publishedOnly, products, costs]);
+
+  const items = useMemo(
+    () => (publishedOnly ? products : products.map((p) => ({ ...p, costPrice: costs?.get(p.id) ?? p.costPrice ?? 0 }))),
+    [products, costs, publishedOnly]
+  );
 
   const addProduct = useCallback(
     async (formData, uploadedFiles = []) => {
@@ -90,7 +124,6 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
         title: formData.title.trim(),
         brand: formData.brand.trim() || "",
         price: Number(formData.price) || 0,
-        costPrice: Number(formData.costPrice) || 0,
         stockQuantity:
           formData.stockQuantity === "" || formData.stockQuantity === undefined || formData.stockQuantity === null
             ? 1
@@ -106,14 +139,19 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
         updatedAt: serverTimestamp(),
       };
 
+      const productsCol = collection(db, "businesses", businessId, "products");
+      const productRef = formData.editingId ? doc(productsCol, formData.editingId) : doc(productsCol);
+      const batch = writeBatch(db);
       if (formData.editingId) {
-        await updateDoc(doc(db, "businesses", businessId, "products", formData.editingId), productData);
+        batch.update(productRef, { ...productData, costPrice: deleteField() });
       } else {
-        await addDoc(collection(db, "businesses", businessId, "products"), {
-          ...productData,
-          createdAt: serverTimestamp(),
-        });
+        batch.set(productRef, { ...productData, createdAt: serverTimestamp() });
       }
+      batch.set(costRef(businessId, productRef.id), {
+        costPrice: Number(formData.costPrice) || 0,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
     },
     [businessId, business, items.length]
   );
@@ -121,10 +159,16 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
   const updateProduct = useCallback(
     async (productId, updates) => {
       if (!businessId) return;
-      await updateDoc(doc(db, "businesses", businessId, "products", productId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      const productRef = doc(db, "businesses", businessId, "products", productId);
+      const { costPrice, ...publicUpdates } = updates;
+      if (costPrice === undefined) {
+        await updateDoc(productRef, { ...publicUpdates, updatedAt: serverTimestamp() });
+        return;
+      }
+      const batch = writeBatch(db);
+      batch.update(productRef, { ...publicUpdates, costPrice: deleteField(), updatedAt: serverTimestamp() });
+      batch.set(costRef(businessId, productId), { costPrice: Number(costPrice) || 0, updatedAt: serverTimestamp() });
+      await batch.commit();
     },
     [businessId]
   );
@@ -132,7 +176,10 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
   const deleteProduct = useCallback(
     async (productId) => {
       if (!businessId) return;
-      await deleteDoc(doc(db, "businesses", businessId, "products", productId));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "businesses", businessId, "products", productId));
+      batch.delete(costRef(businessId, productId));
+      await batch.commit();
     },
     [businessId]
   );
