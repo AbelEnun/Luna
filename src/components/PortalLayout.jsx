@@ -16,6 +16,7 @@ import { getPackage } from "../config";
 import LanguageSwitcher from "./LanguageSwitcher";
 import ConfirmDialog from "./ConfirmDialog";
 import PortalAiAgent from "./PortalAiAgent";
+import "../portal.css";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { getBoutiqueAgeAndTrial } from "../utils/trialHelper";
@@ -87,7 +88,7 @@ export default function PortalLayout() {
         { label: t("overview", "Overview"), to: `/portal/${slug}`, icon: LayoutDashboard, end: true },
         { label: t("products", "Products & Stock"), to: `/portal/${slug}/products`, icon: Package },
         {
-          label: t("reservations", "Orders & Holds"),
+          label: t("ordersNav", "Orders"),
           to: `/portal/${slug}/reservations`,
           icon: CalendarCheck,
           badge: pendingReservations,
@@ -432,7 +433,13 @@ export default function PortalLayout() {
             <Link to="/platform" style={{ color: "rgba(255,255,255,0.75)", textDecoration: "none", fontWeight: 600 }}>
               {t("platformHome", "Platform Home")} →
             </Link>
-            <span>v2.4</span>
+            <button
+              type="button"
+              className="portal-sidebar-signout"
+              onClick={() => { setMobileMenuOpen(false); setConfirmSignOut(true); }}
+            >
+              <LogOut size={14} /> {t("signOut", "Sign out")}
+            </button>
           </div>
         </div>
       </aside>
@@ -522,6 +529,7 @@ export default function PortalLayout() {
             {/* Platform Support */}
             <Link
               to={`/portal/${slug}/support`}
+              className="portal-topbar-extra"
               title={t("platformSupport", "Platform Support")}
               style={{
                 position: "relative",
@@ -597,6 +605,7 @@ export default function PortalLayout() {
             {/* Sign Out */}
             <button
               type="button"
+              className="portal-topbar-extra"
               onClick={() => setConfirmSignOut(true)}
               title={t("signOut", "Sign out")}
               style={{
@@ -625,6 +634,26 @@ export default function PortalLayout() {
             <Outlet />
           </main>
         </div>
+
+        {/* Phone navigation: daily work one tap away, everything else under More */}
+        <nav className="portal-tabbar" aria-label={t("portalNavigation", "Portal navigation")}>
+          {[
+            { to: `/portal/${slug}`, end: true, icon: LayoutDashboard, label: t("tabHome", "Home") },
+            { to: `/portal/${slug}/reservations`, icon: CalendarCheck, label: t("tabOrders", "Orders"), count: pendingReservations },
+            { to: `/portal/${slug}/inbox`, icon: MessageSquare, label: t("tabMessages", "Messages"), count: unreadCount },
+            { to: `/portal/${slug}/products`, icon: Package, label: t("products", "Products") },
+          ].map(({ to, end, icon: Icon, label, count }) => (
+            <NavLink key={to} to={to} end={end}>
+              <Icon size={20} aria-hidden="true" />
+              <span>{label}</span>
+              {count > 0 && <span className="portal-tab-count">{count > 99 ? "99+" : count}</span>}
+            </NavLink>
+          ))}
+          <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>
+            <Menu size={20} aria-hidden="true" />
+            <span>{t("tabMore", "More")}</span>
+          </button>
+        </nav>
       </div>
 
       {/* Sign Out Confirmation Modal */}

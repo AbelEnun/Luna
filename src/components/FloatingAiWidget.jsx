@@ -405,6 +405,7 @@ export default function FloatingAiWidget({
       {!open && (
         <button
           type="button"
+          className="ai-launcher"
           onClick={() => setOpen(true)}
           aria-label={title}
           style={{
