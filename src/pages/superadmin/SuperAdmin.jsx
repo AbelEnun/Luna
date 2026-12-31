@@ -7,7 +7,7 @@ import {
   ShieldCheck, Building, Store, ExternalLink, CheckCircle,
   XCircle, Clock, Ban, TrendingUp, DollarSign, Users, Package,
   ChevronDown, BarChart2, Settings, LogOut, Search, Filter,
-  Bell, ArrowUpRight, AlertTriangle, Trash2, UserCheck, X, Check, Eye, MessageSquare
+  Bell, ArrowUpRight, AlertTriangle, Trash2, UserCheck, X, Check, Eye, MessageSquare, CreditCard, Plus, Menu
 } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
@@ -24,7 +24,7 @@ const NAV_ITEMS = [
   { id: "Pending Applications",  label: "Pending Applications",  icon: Clock,    badge: true },
   { id: "All Businesses",        label: "All Boutiques",         icon: Building },
   { id: "Platform Users",        label: "Platform Users",        icon: Users },
-  { id: "Revenue & Pricing",     label: "Revenue & Pricing",     icon: DollarSign },
+  { id: "Revenue & Pricing",     label: "Revenue & Pricing",     icon: DollarSign, badge: "payments" },
   { id: "Support Inbox",         label: "Support Inbox",         icon: MessageSquare, badge: "support" },
   { id: "Platform Settings",     label: "Platform Settings",     icon: Settings },
 ];
@@ -38,7 +38,7 @@ export default function SuperAdmin() {
   const navItemLabels = {
     "Overview": t("overview", "Overview"),
     "Pending Applications": t("pendingApplications", "Pending Applications"),
-    "All Businesses": t("allBoutiques", "All Boutiques"),
+    "All Businesses": t("allBoutiques", "All Businesses"),
     "Platform Users": t("platformUsers", "Platform Users"),
     "Revenue & Pricing": t("revenuePricing", "Revenue & Pricing"),
     "Support Inbox": t("supportInbox", "Support Inbox"),
@@ -49,6 +49,7 @@ export default function SuperAdmin() {
   const [businesses, setBusinesses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("Overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   // Inspector & Modal States
@@ -73,7 +74,30 @@ export default function SuperAdmin() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [paymentInstructions, setPaymentInstructions] = useState("");
+  const [paymentAccounts, setPaymentAccounts] = useState([]);
   const [supportContact, setSupportContact] = useState("");
+
+  // Payment Proofs State
+  const [paymentProofs, setPaymentProofs] = useState([]);
+  const [proofsError, setProofsError] = useState("");
+  const [receiptPreview, setReceiptPreview] = useState(null);
+  const [verifyingProofId, setVerifyingProofId] = useState("");
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, "payment_proofs"),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        setPaymentProofs(list);
+        setProofsError("");
+      },
+      (err) => {
+        setProofsError(err?.message || "Could not read payment_proofs.");
+      }
+    );
+    return () => unsub();
+  }, []);
 
   // Support Inbox unread count
   const [supportUnread, setSupportUnread] = useState(0);
@@ -115,6 +139,7 @@ export default function SuperAdmin() {
       if (snap.exists()) {
         const d = snap.data();
         setPaymentInstructions(d.paymentInstructions || "");
+        setPaymentAccounts(Array.isArray(d.paymentAccounts) ? d.paymentAccounts : []);
         setSupportContact(d.supportContact || "");
       }
       setSettingsLoading(false);
@@ -124,13 +149,23 @@ export default function SuperAdmin() {
   const saveSettings = async () => {
     setSettingsSaving(true);
     try {
+      const cleanedAccounts = paymentAccounts
+        .map((acc) => ({
+          provider: (acc.provider || "").trim(),
+          accountName: (acc.accountName || "").trim(),
+          accountNumber: (acc.accountNumber || "").trim(),
+        }))
+        .filter((acc) => acc.provider || acc.accountNumber);
+
       await setDoc(doc(db, "platform_settings", "main"), {
         paymentInstructions,
+        paymentAccounts: cleanedAccounts,
         supportContact,
         updatedAt: serverTimestamp(),
         updatedBy: user?.uid,
       }, { merge: true });
-      show("Platform settings saved successfully!");
+      setPaymentAccounts(cleanedAccounts);
+      show("Platform settings & payment accounts saved!");
     } catch {
       show("Could not save settings.", "error");
     }
@@ -163,6 +198,11 @@ export default function SuperAdmin() {
       inTrial, trialExpired,
     };
   }, [businesses]);
+
+  const pendingProofs = useMemo(
+    () => paymentProofs.filter((p) => p.status === "pending"),
+    [paymentProofs]
+  );
 
   /* ── Business Mutation Actions ── */
   const approve = async (biz) => {
@@ -260,6 +300,66 @@ export default function SuperAdmin() {
     }
   };
 
+  const approvePaymentProof = async (proof) => {
+    if (!proof?.id || !proof?.businessId || verifyingProofId) return;
+    setVerifyingProofId(proof.id);
+    try {
+      const targetBiz = businesses.find((b) => b.id === proof.businessId);
+      const nextPkgId = proof.packageId || targetBiz?.package || "starter";
+      const nextCycle = proof.billingCycle === "annual" ? "annual" : "monthly";
+      const nextFee = Number(proof.amount) || getPackage(nextPkgId)?.price || targetBiz?.monthlyFee || 0;
+      const nextStatus = targetBiz?.status === "pending" ? "approved" : (targetBiz?.status || "approved");
+      const existingEndMs = targetBiz?.subscriptionEndsAt?.toMillis?.() ?? 0;
+      const baseMs = Math.max(Date.now(), existingEndMs);
+      const periodDays = nextCycle === "annual" ? 365 : 30;
+      const nextEndDate = new Date(baseMs + periodDays * 86400000);
+
+      await updateDoc(doc(db, "payment_proofs", proof.id), {
+        status: "approved",
+        reviewedAt: serverTimestamp(),
+        reviewedBy: user?.uid || "",
+      });
+
+      await updateDoc(doc(db, "businesses", proof.businessId), {
+        subscriptionStatus: "active",
+        package: nextPkgId,
+        billingCycle: nextCycle,
+        monthlyFee: getPackage(nextPkgId)?.price || nextFee,
+        subscriptionEndsAt: nextEndDate,
+        upgradeRequested: null,
+        upgradeRequestedAt: null,
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+
+      show(`Payment verified & ${proof.businessName || "business"} activated on ${getPackage(nextPkgId)?.name} plan!`);
+      if (receiptPreview?.id === proof.id) setReceiptPreview(null);
+    } catch (err) {
+      show(err?.message || "Could not verify and activate payment.", "error");
+    } finally {
+      setVerifyingProofId("");
+    }
+  };
+
+  const rejectPaymentProof = async (proof) => {
+    if (!proof?.id || verifyingProofId) return;
+    setVerifyingProofId(proof.id);
+    try {
+      await updateDoc(doc(db, "payment_proofs", proof.id), {
+        status: "rejected",
+        rejectionReason: "Receipt could not be verified. Please check the account number and upload a clearer screenshot.",
+        reviewedAt: serverTimestamp(),
+        reviewedBy: user?.uid || "",
+      });
+      show("Payment receipt rejected.");
+      if (receiptPreview?.id === proof.id) setReceiptPreview(null);
+    } catch (err) {
+      show(err?.message || "Could not reject payment proof.", "error");
+    } finally {
+      setVerifyingProofId("");
+    }
+  };
+
   const handleDeleteBusiness = async () => {
     if (!deleteTarget) return;
     try {
@@ -329,28 +429,18 @@ export default function SuperAdmin() {
     );
   };
 
-  /* ── Styles ── */
-  const sidebarW = 230;
-
   return (
-    <div style={{ display: "flex", minHeight: "100vh", background: "#f8fafc", fontFamily: "var(--body)" }}>
+    <div className="superadmin-shell">
+      <div
+        className={`superadmin-backdrop ${mobileNavOpen ? "open" : ""}`}
+        onClick={() => setMobileNavOpen(false)}
+        aria-hidden="true"
+      />
+
       {/* ── SUPER ADMIN MASTER SIDEBAR ── */}
-      <aside
-        style={{
-          width: `${sidebarW}px`,
-          minHeight: "100vh",
-          background: "#0f231d",
-          display: "flex",
-          flexDirection: "column",
-          position: "fixed",
-          top: 0,
-          left: 0,
-          zIndex: 100,
-          boxShadow: "2px 0 12px rgba(0,0,0,0.15)",
-        }}
-      >
+      <aside className={`superadmin-sidebar ${mobileNavOpen ? "open" : ""}`}>
         {/* Brand Header */}
-        <div style={{ padding: "24px 20px 20px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+        <div style={{ padding: "22px 18px 18px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <div
               style={{
@@ -362,6 +452,7 @@ export default function SuperAdmin() {
                 alignItems: "center",
                 justifyContent: "center",
                 boxShadow: "0 2px 8px rgba(22,163,74,0.3)",
+                flexShrink: 0,
               }}
             >
               <ShieldCheck size={20} color="#fff" />
@@ -371,6 +462,15 @@ export default function SuperAdmin() {
               <div style={{ color: "#86efac", fontSize: "11px", fontWeight: 600 }}>Master Operations Console</div>
             </div>
           </div>
+          <button
+            type="button"
+            className="superadmin-close-btn"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close navigation"
+            style={{ background: "rgba(255,255,255,0.1)", borderColor: "rgba(255,255,255,0.18)", color: "#ffffff" }}
+          >
+            <X size={16} />
+          </button>
         </div>
 
         {/* Navigation Items */}
@@ -381,7 +481,10 @@ export default function SuperAdmin() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  setActiveTab(id);
+                  setMobileNavOpen(false);
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -418,6 +521,11 @@ export default function SuperAdmin() {
                     {supportUnread}
                   </span>
                 )}
+                {badge === "payments" && pendingProofs.length > 0 && (
+                  <span style={{ background: "#16a34a", color: "#fff", borderRadius: "10px", padding: "1px 7px", fontSize: "11px", fontWeight: 700 }}>
+                    {pendingProofs.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -426,7 +534,7 @@ export default function SuperAdmin() {
         {/* Platform Return & Sign Out */}
         <div style={{ padding: "16px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
           <Link
-            to="/"
+            to="/platform"
             style={{
               display: "flex",
               alignItems: "center",
@@ -469,32 +577,29 @@ export default function SuperAdmin() {
       </aside>
 
       {/* ── MAIN CONTENT WORKSPACE ── */}
-      <div style={{ marginLeft: `${sidebarW}px`, flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+      <div className="superadmin-main">
         {/* Top Sticky Header */}
-        <header
-          style={{
-            background: "#ffffff",
-            borderBottom: "1px solid #e2e8f0",
-            padding: "0 36px",
-            height: "64px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            position: "sticky",
-            top: 0,
-            zIndex: 50,
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>
-              {navItemLabels[activeTab] || activeTab}
-            </h1>
-            <p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>
-              Luna Platform Master Control
-            </p>
+        <header className="superadmin-header">
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+            <button
+              type="button"
+              className="superadmin-mobile-btn"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={18} />
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <h1 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {navItemLabels[activeTab] || activeTab}
+              </h1>
+              <p style={{ margin: 0, fontSize: "11.5px", color: "#64748b" }}>
+                Luna Platform Master Control
+              </p>
+            </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <LanguageSwitcher />
 
             {metrics.pending.length > 0 && (
@@ -518,6 +623,27 @@ export default function SuperAdmin() {
                 <Bell size={14} /> {metrics.pending.length} {t("statusPending", "Pending Review")}
               </button>
             )}
+            {pendingProofs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("Revenue & Pricing")}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "6px 12px",
+                  borderRadius: "8px",
+                  background: "#f0fdf4",
+                  border: "1px solid #bbf7d0",
+                  color: "#15803d",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <CreditCard size={14} /> {pendingProofs.length} Payment Proof{pendingProofs.length === 1 ? "" : "s"}
+              </button>
+            )}
 
             <button
               type="button"
@@ -530,7 +656,7 @@ export default function SuperAdmin() {
         </header>
 
         {/* Tab Content Canvas */}
-        <main style={{ padding: "32px 36px", flex: 1 }}>
+        <main className="superadmin-canvas">
           {/* ══════════════════════════════════════
               TAB 1: OVERVIEW
              ══════════════════════════════════════ */}
@@ -550,7 +676,7 @@ export default function SuperAdmin() {
 
                 <div className="kpi-card" style={{ borderLeft: "4px solid #16a34a", background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
                   <span style={{ fontSize: "12px", color: "#64748b", textTransform: "uppercase", fontWeight: 700, display: "block", marginBottom: "4px" }}>
-                    {t("activeBoutiquesCount", "Live Active Boutiques")}
+                    {t("activeBoutiquesCount", "Live Active Businesses")}
                   </span>
                   <strong style={{ fontSize: "26px", color: "#16a34a", display: "block", marginBottom: "2px" }}>
                     {metrics.approved.length}
@@ -593,7 +719,7 @@ export default function SuperAdmin() {
               </div>
 
               {/* Two Column Grid */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
+              <div className="superadmin-grid-2">
                 {/* Platform Health */}
                 <div style={{ background: "#ffffff", padding: "24px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
                   <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "#0f172a" }}>
@@ -680,10 +806,10 @@ export default function SuperAdmin() {
             <div>
               <div style={{ marginBottom: "24px" }}>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 4px", color: "#0f172a" }}>
-                  Boutique Registration Applications
+                  Business Registration Applications
                 </h2>
                 <p style={{ color: "#64748b", fontSize: "14px", margin: 0 }}>
-                  Review submitted applications, inspect brand information, and approve or reject access.
+                  Review submitted applications, inspect business information, and approve or reject access.
                 </p>
               </div>
 
@@ -691,7 +817,7 @@ export default function SuperAdmin() {
                 <div style={{ background: "#ffffff", padding: "60px 24px", borderRadius: "14px", border: "1px solid #e2e8f0", textAlign: "center" }}>
                   <CheckCircle size={40} color="#16a34a" style={{ marginBottom: "12px" }} />
                   <h3 style={{ fontSize: "18px", color: "#0f172a", margin: "0 0 6px" }}>All Applications Reviewed</h3>
-                  <p style={{ color: "#64748b", margin: 0, fontSize: "14px" }}>There are currently no new boutiques awaiting review.</p>
+                  <p style={{ color: "#64748b", margin: 0, fontSize: "14px" }}>There are currently no new businesses awaiting review.</p>
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -777,26 +903,26 @@ export default function SuperAdmin() {
           )}
 
           {/* ══════════════════════════════════════
-              TAB 3: ALL BOUTIQUES & SHOWROOMS
+              TAB 3: ALL BUSINESSES & STOREFRONTS
              ══════════════════════════════════════ */}
           {activeTab === "All Businesses" && (
             <div>
               <div style={{ marginBottom: "20px" }}>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 4px", color: "#0f172a" }}>
-                  All Registered Boutiques ({businesses.length})
+                  All Registered Businesses ({businesses.length})
                 </h2>
                 <p style={{ color: "#64748b", fontSize: "14px", margin: 0 }}>
-                  Manage boutique statuses, change subscription tiers, or delete obsolete stores in-place without accessing their private portals.
+                  Manage business statuses, change subscription tiers, or remove obsolete stores in-place without accessing their private portals.
                 </p>
               </div>
 
               {/* Search & Status Filters */}
               <div style={{ display: "flex", gap: "12px", marginBottom: "20px", flexWrap: "wrap", alignItems: "center" }}>
-                <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
+                <div style={{ position: "relative", flex: "1 1 220px", minWidth: 0 }}>
                   <Search size={15} color="#94a3b8" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }} />
                   <input
                     type="text"
-                    placeholder="Search by boutique name, slug, email, or category…"
+                    placeholder="Search by business name, slug, email, or category…"
                     value={bizSearch}
                     onChange={(e) => setBizSearch(e.target.value)}
                     style={{ width: "100%", padding: "10px 14px 10px 36px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px", background: "#ffffff", boxSizing: "border-box" }}
@@ -826,21 +952,21 @@ export default function SuperAdmin() {
                 </div>
               </div>
 
-              {/* Master Boutiques Table */}
+              {/* Master Businesses Table */}
               <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden", boxShadow: "0 2px 10px rgba(0,0,0,0.02)" }}>
                 {loading ? (
-                  <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>Loading registered boutiques…</div>
+                  <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>Loading registered businesses…</div>
                 ) : filteredBiz.length === 0 ? (
-                  <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>No boutiques match your filters.</div>
+                  <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>No businesses match your filters.</div>
                 ) : (
                   <div className="inventory-table-wrap">
                     <table className="inventory-table">
                       <thead>
                         <tr>
-                          <th>{t("boutiqueNameCol", "Boutique")}</th>
-                          <th>{t("showroomLink", "Showroom URL")}</th>
+                          <th>{t("boutiqueNameCol", "Business")}</th>
+                          <th>{t("showroomLink", "Storefront URL")}</th>
                           <th>{t("planCol", "Plan Tier")}</th>
-                          <th>{t("statusCol", "Showroom Status")}</th>
+                          <th>{t("statusCol", "Storefront Status")}</th>
                           <th>{t("subscription", "Billing")}</th>
                           <th>{t("dateCol", "Joined")}</th>
                           <th style={{ textAlign: "right" }}>{t("actionsCol", "Actions")}</th>
@@ -968,7 +1094,7 @@ export default function SuperAdmin() {
 
               {/* Filters */}
               <div style={{ display: "flex", gap: "12px", marginBottom: "20px", flexWrap: "wrap", alignItems: "center" }}>
-                <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
+                <div style={{ position: "relative", flex: "1 1 220px", minWidth: 0 }}>
                   <Search size={15} color="#94a3b8" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }} />
                   <input
                     type="text"
@@ -1088,11 +1214,196 @@ export default function SuperAdmin() {
             <div>
               <div style={{ marginBottom: "24px" }}>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 4px", color: "#0f172a" }}>
-                  Platform Revenue &amp; Tier Subscriptions
+                  Platform Revenue &amp; Payment Verification
                 </h2>
                 <p style={{ color: "#64748b", fontSize: "14px", margin: 0 }}>
-                  Overview of recurring revenue across plans and queue of boutique upgrade requests.
+                  Review owner payment receipt screenshots, activate paid subscriptions, and monitor plan revenue.
                 </p>
+              </div>
+
+              {/* Submitted Payment Receipts Queue */}
+              <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "14px", padding: "22px", marginBottom: "28px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
+                  <div>
+                    <h3 style={{ margin: "0 0 2px", fontSize: "16px", fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
+                      <CreditCard size={18} color="#18392f" />
+                      <span>Submitted Payment Receipts ({paymentProofs.length})</span>
+                    </h3>
+                    <span style={{ fontSize: "12.5px", color: "#64748b" }}>
+                      Click any receipt screenshot to inspect full size, then activate the business plan in one click.
+                    </span>
+                  </div>
+                  {pendingProofs.length > 0 && (
+                    <span style={{ fontSize: "12px", fontWeight: 700, padding: "4px 10px", borderRadius: "99px", background: "#fef3c7", color: "#92400e" }}>
+                      {pendingProofs.length} awaiting verification
+                    </span>
+                  )}
+                </div>
+
+                {proofsError ? (
+                  <div style={{ padding: "16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "10px", color: "#991b1b", fontSize: "13px", lineHeight: 1.5 }}>
+                    <strong>Permission error reading payment_proofs:</strong> {proofsError}. Run <code>npx firebase deploy --only firestore:rules</code> so the new <code>payment_proofs</code> rule goes live and submitted receipts appear here.
+                  </div>
+                ) : paymentProofs.length === 0 ? (
+                  <div style={{ padding: "28px", textAlign: "center", background: "#f8fafc", borderRadius: "10px", color: "#64748b", fontSize: "13.5px" }}>
+                    No payment screenshots submitted yet. Configure your receiving account numbers in <strong>Platform Settings</strong> so owners know where to transfer.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    {paymentProofs.map((proof) => {
+                      const isPending = proof.status === "pending";
+                      const isApproved = proof.status === "approved";
+                      const busy = verifyingProofId === proof.id;
+                      return (
+                        <div
+                          key={proof.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: "16px",
+                            padding: "14px 16px",
+                            borderRadius: "12px",
+                            border: isPending ? "1.5px solid #fde68a" : "1px solid #e2e8f0",
+                            background: isPending ? "#fffbeb" : "#f8fafc",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "14px", flex: "1 1 300px", minWidth: 0 }}>
+                            {proof.receiptImageUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptPreview(proof)}
+                                title="View full receipt screenshot"
+                                style={{
+                                  width: "64px",
+                                  height: "64px",
+                                  padding: 0,
+                                  borderRadius: "10px",
+                                  overflow: "hidden",
+                                  border: "1px solid #cbd5e1",
+                                  cursor: "pointer",
+                                  flexShrink: 0,
+                                  background: "#ffffff",
+                                }}
+                              >
+                                <img
+                                  src={proof.receiptImageUrl}
+                                  alt="Payment receipt"
+                                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                />
+                              </button>
+                            ) : null}
+
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                                <strong style={{ fontSize: "14.5px", color: "#0f172a" }}>
+                                  {proof.businessName || proof.businessSlug}
+                                </strong>
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    padding: "2px 8px",
+                                    borderRadius: "99px",
+                                    background: isApproved ? "#dcfce7" : isPending ? "#fef3c7" : "#fee2e2",
+                                    color: isApproved ? "#15803d" : isPending ? "#b45309" : "#b91c1c",
+                                    textTransform: "uppercase",
+                                  }}
+                                >
+                                  {proof.status}
+                                </span>
+                              </div>
+
+                              <div style={{ fontSize: "13px", color: "#334155", marginTop: "3px" }}>
+                                Plan: <strong>{proof.packageName || getPackage(proof.packageId)?.name}</strong>{" "}
+                                <span style={{ fontSize: "11px", fontWeight: 700, padding: "1px 6px", borderRadius: "6px", background: "#f1f5f9", color: "#475569" }}>
+                                  {proof.billingCycle === "annual" ? "Annual" : "Monthly"}
+                                </span>{" "}
+                                · <strong style={{ color: "#18392f" }}>{money(proof.amount, proof.currency || "ETB")}</strong>
+                                {proof.accountUsed ? ` · Paid to: ${proof.accountUsed}` : ""}
+                              </div>
+
+                              {(proof.reference || proof.note) && (
+                                <div style={{ fontSize: "12px", color: "#64748b", marginTop: "3px" }}>
+                                  {proof.reference ? `Ref: ${proof.reference}` : ""}
+                                  {proof.reference && proof.note ? " · " : ""}
+                                  {proof.note || ""}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            {proof.receiptImageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptPreview(proof)}
+                                style={{
+                                  padding: "7px 12px",
+                                  borderRadius: "8px",
+                                  border: "1px solid #cbd5e1",
+                                  background: "#ffffff",
+                                  color: "#334155",
+                                  fontSize: "12.5px",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                }}
+                              >
+                                <Eye size={14} /> View Receipt
+                              </button>
+                            )}
+
+                            {isPending && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => approvePaymentProof(proof)}
+                                  style={{
+                                    padding: "7px 14px",
+                                    borderRadius: "8px",
+                                    border: "none",
+                                    background: "#16a34a",
+                                    color: "#ffffff",
+                                    fontSize: "12.5px",
+                                    fontWeight: 700,
+                                    cursor: busy ? "wait" : "pointer",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                >
+                                  <Check size={14} /> Verify &amp; Activate
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => rejectPaymentProof(proof)}
+                                  style={{
+                                    padding: "7px 12px",
+                                    borderRadius: "8px",
+                                    border: "1px solid #fecaca",
+                                    background: "#fef2f2",
+                                    color: "#dc2626",
+                                    fontSize: "12.5px",
+                                    fontWeight: 700,
+                                    cursor: busy ? "wait" : "pointer",
+                                  }}
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Pending Upgrade Requests Banner */}
@@ -1188,6 +1499,108 @@ export default function SuperAdmin() {
                 <div style={{ padding: "40px 0", color: "#64748b" }}>Loading settings…</div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+                  {/* Structured Receiving Payment Accounts */}
+                  <div style={{ background: "#ffffff", padding: "24px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#334155", textTransform: "uppercase" }}>
+                          Receiving Payment Accounts (Bank / Mobile Money)
+                        </label>
+                        <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0" }}>
+                          Add the exact account numbers business owners should transfer to before uploading their receipt screenshot.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPaymentAccounts((prev) => [
+                            ...prev,
+                            { provider: "", accountName: "", accountNumber: "" },
+                          ])
+                        }
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "7px 12px",
+                          borderRadius: "8px",
+                          border: "1px solid #cbd5e1",
+                          background: "#f8fafc",
+                          color: "#18392f",
+                          fontSize: "12.5px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Plus size={14} /> Add Account
+                      </button>
+                    </div>
+
+                    {paymentAccounts.length === 0 ? (
+                      <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "10px", border: "1px dashed #cbd5e1", color: "#64748b", fontSize: "13px" }}>
+                        No receiving accounts added yet. Click <strong>+ Add Account</strong> to add CBE, Telebirr, or another bank account.
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {paymentAccounts.map((acc, idx) => (
+                          <div key={idx} className="superadmin-account-row">
+                            <input
+                              type="text"
+                              value={acc.provider}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPaymentAccounts((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, provider: val } : item))
+                                );
+                              }}
+                              placeholder="Bank / Method (e.g. CBE, Telebirr)"
+                              style={{ padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13px" }}
+                            />
+                            <input
+                              type="text"
+                              value={acc.accountName}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPaymentAccounts((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, accountName: val } : item))
+                                );
+                              }}
+                              placeholder="Account Holder Name"
+                              style={{ padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13px" }}
+                            />
+                            <input
+                              type="text"
+                              value={acc.accountNumber}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPaymentAccounts((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, accountNumber: val } : item))
+                                );
+                              }}
+                              placeholder="Account / Phone Number"
+                              style={{ padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13px", fontFamily: "monospace" }}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Remove account"
+                              onClick={() => setPaymentAccounts((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{
+                                padding: "8px",
+                                borderRadius: "8px",
+                                border: "1px solid #fecaca",
+                                background: "#fef2f2",
+                                color: "#dc2626",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div style={{ background: "#ffffff", padding: "24px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#334155", marginBottom: "6px", textTransform: "uppercase" }}>
                       Subscription Payment Instructions
@@ -1277,7 +1690,7 @@ export default function SuperAdmin() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px" }}>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#16a34a" }}>
-                  Boutique Master Control
+                  Business Master Control
                 </span>
                 <h2 style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 2px", color: "#0f172a" }}>
                   {inspectBiz.name}
@@ -1363,7 +1776,7 @@ export default function SuperAdmin() {
                 {t("platformSettings", "Operational & Subscription Controls")}
               </h4>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "14px" }}>
+              <div className="superadmin-grid-2" style={{ gap: "14px", marginBottom: "14px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
                     {t("status", "Operating Status")}
@@ -1456,7 +1869,7 @@ export default function SuperAdmin() {
                   <strong>{inspectBiz.whatsapp || "—"}</strong>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f1f5f9" }}>
-                  <span style={{ color: "#64748b" }}>{t("showroomAddress", "Showroom Address")}</span>
+                  <span style={{ color: "#64748b" }}>{t("showroomAddress", "Business Address")}</span>
                   <strong>{inspectBiz.address || "—"}</strong>
                 </div>
               </div>
@@ -1468,7 +1881,7 @@ export default function SuperAdmin() {
                 {t("delete", "Danger Zone")}
               </h4>
               <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 12px" }}>
-                Permanently purge this boutique and its data from the platform.
+                Permanently purge this business and its data from the platform.
               </p>
               <button
                 type="button"
@@ -1487,9 +1900,76 @@ export default function SuperAdmin() {
                   cursor: "pointer",
                 }}
               >
-                <Trash2 size={14} /> {t("delete", "Delete Boutique Permanently")}
+                <Trash2 size={14} /> {t("delete", "Delete Business Permanently")}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Receipt Screenshot Preview Modal ── */}
+      {receiptPreview && (
+        <div
+          onClick={() => setReceiptPreview(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.72)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1200, padding: "20px" }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: "#ffffff", borderRadius: "16px", padding: "22px", maxWidth: "600px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "17px", color: "#0f172a" }}>
+                  {receiptPreview.businessName || receiptPreview.businessSlug}
+                </h3>
+                <span style={{ fontSize: "12.5px", color: "#64748b" }}>
+                  {receiptPreview.packageName} · {money(receiptPreview.amount, receiptPreview.currency || "ETB")}
+                  {receiptPreview.reference ? ` · Ref: ${receiptPreview.reference}` : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiptPreview(null)}
+                style={{ background: "#f1f5f9", border: "none", borderRadius: "8px", width: "32px", height: "32px", cursor: "pointer", display: "grid", placeItems: "center" }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {receiptPreview.receiptImageUrl && (
+              <img
+                src={receiptPreview.receiptImageUrl}
+                alt="Submitted payment receipt"
+                style={{ width: "100%", maxHeight: "55vh", objectFit: "contain", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0" }}
+              />
+            )}
+
+            {receiptPreview.note && (
+              <p style={{ margin: "12px 0 0", fontSize: "13px", color: "#475569", background: "#f8fafc", padding: "10px 12px", borderRadius: "8px" }}>
+                <strong>Owner Note:</strong> {receiptPreview.note}
+              </p>
+            )}
+
+            {receiptPreview.status === "pending" && (
+              <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
+                <button
+                  type="button"
+                  disabled={verifyingProofId === receiptPreview.id}
+                  onClick={() => approvePaymentProof(receiptPreview)}
+                  style={{ flex: 1, padding: "11px", borderRadius: "9px", border: "none", background: "#16a34a", color: "#ffffff", fontWeight: 700, fontSize: "13.5px", cursor: "pointer" }}
+                >
+                  Verify Payment &amp; Activate Store
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyingProofId === receiptPreview.id}
+                  onClick={() => rejectPaymentProof(receiptPreview)}
+                  style={{ padding: "11px 16px", borderRadius: "9px", border: "1px solid #fecaca", background: "#fef2f2", color: "#dc2626", fontWeight: 700, fontSize: "13.5px", cursor: "pointer" }}
+                >
+                  Reject
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1506,7 +1986,7 @@ export default function SuperAdmin() {
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Incomplete showroom details. Please re-submit with accurate contact information."
+              placeholder="e.g. Incomplete business details. Please re-submit with accurate contact information."
               style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "13.5px", boxSizing: "border-box" }}
             />
             <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
@@ -1525,8 +2005,8 @@ export default function SuperAdmin() {
       <ConfirmDialog
         open={!!deleteTarget}
         title={`Permanently delete "${deleteTarget?.name}"?`}
-        description="This will remove the boutique document and unpublish its client showroom from Luna."
-        confirmLabel="Delete Boutique"
+        description="This will remove the business document and unpublish its customer storefront from Luna."
+        confirmLabel="Delete Business"
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteBusiness}
       />

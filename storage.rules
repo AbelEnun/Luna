@@ -8,7 +8,7 @@ service firebase.storage {
     function isBusinessMember(businessId) {
       let business = firestore.get(/databases/(default)/documents/businesses/$(businessId)).data;
       return signedIn()
-        && business.status == "approved"
+        && business.status in ["pending", "approved", "active"]
         && (
           business.ownerId == request.auth.uid
           || (business.staffIds is list && request.auth.uid in business.staffIds)

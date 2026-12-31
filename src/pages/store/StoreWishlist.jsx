@@ -20,17 +20,17 @@ export default function StoreWishlist() {
     return (
       <main className="page narrow center" style={{ padding: "80px 24px" }}>
         <h1 style={{ fontFamily: "var(--display)", fontSize: "32px", marginBottom: "12px" }}>
-          {t("ownerShowroomMode", "Showroom Owner Mode")}
+          {t("ownerShowroomMode", "Storefront Owner Mode")}
         </h1>
         <p className="muted" style={{ maxWidth: "460px", margin: "0 auto 24px" }}>
-          {t("ownerWishlistDesc", "The wishlist is a client shopping tool. To manage your boutique catalog pieces, visit your Business Portal.")}
+          {t("ownerWishlistDesc", "The wishlist is a customer shopping tool. To manage your business catalog items, visit your Business Portal.")}
         </p>
-        <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
+        <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
           <Link to={`/portal/${slug}/products`} className="btn">
             {t("manageProducts", "Manage Products in Portal")} →
           </Link>
           <Link to={`/store/${slug}`} className="btn ghost">
-            {t("returnToShowroom", "Return to Showroom")}
+            {t("returnToShowroom", "Return to Storefront")}
           </Link>
         </div>
       </main>
@@ -45,7 +45,7 @@ export default function StoreWishlist() {
         </div>
         <h1 style={{ fontFamily: "var(--display)", fontSize: "36px", marginBottom: "12px" }}>{t("wishlist", "Saved Wishlist")}</h1>
         <p className="muted" style={{ maxWidth: "420px", margin: "0 auto 24px" }}>
-          {t("authSubtitle", "Sign in to your account to save your favorite pieces and access them across all your devices.")}
+          {t("authSubtitle", "Sign in to your account to save your favorite items and access them across all your devices.")}
         </p>
         <Link to="/login" state={{ from: `/store/${slug}/wishlist` }} className="btn">
           {t("signIn", "Sign In")}
@@ -60,9 +60,9 @@ export default function StoreWishlist() {
     <main className="page" style={{ maxWidth: "1280px" }}>
       <div className="section-heading" style={{ marginBottom: "32px" }}>
         <div>
-          <span className="eyebrow">{business.name} {t("home", "Showroom")}</span>
+          <span className="eyebrow">{business.name} {t("home", "Storefront")}</span>
           <h1 style={{ fontFamily: "var(--display)", fontSize: "36px", margin: "4px 0 0" }}>
-            {t("wishlist", "Saved Pieces")} ({saved.length})
+            {t("wishlist", "Saved Items")} ({saved.length})
           </h1>
         </div>
         <Link to={`/store/${slug}`} className="btn ghost" style={{ borderRadius: "8px", fontSize: "13px" }}>
@@ -77,21 +77,15 @@ export default function StoreWishlist() {
           <Heart size={44} color="#cbd5e1" style={{ marginBottom: "14px" }} />
           <h3 style={{ margin: "0 0 8px", fontSize: "20px" }}>{t("wishlistEmpty", "Your Wishlist is Empty")}</h3>
           <p className="muted" style={{ maxWidth: "420px", margin: "0 auto 24px", fontSize: "14px" }}>
-            {t("wishlistEmptyDesc", "Tap the heart icon on any curated piece in the showroom to save it here for private viewing.")}
+            {t("wishlistEmptyDesc", "Tap the heart icon on any product in the store to save it here for later.")}
           </p>
           <Link to={`/store/${slug}`} className="btn" style={{ borderRadius: "8px" }}>
-            {t("exploreCollection", "Explore Showroom Collection")}
+            {t("exploreCollection", "Explore Store Catalog")}
           </Link>
         </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-          gap: "28px 24px",
-        }}
-      >
+      <div className="store-catalog-grid">
         {saved.map((p) => (
           <ProductCard
             key={p.id}

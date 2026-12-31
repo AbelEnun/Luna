@@ -28,7 +28,7 @@ export default function LanguageSwitcher({ variant = "default" }) {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Switch Language / ቋንቋ ቀይር"
+        aria-label="Switch Language / ቋንቋ ቀይር / Afaan Jijjiiri"
         aria-expanded={open}
         style={{
           display: "inline-flex",

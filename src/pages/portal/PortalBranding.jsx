@@ -1,15 +1,17 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
   Palette, Check, Sparkles, ExternalLink, Globe, Store,
   Image as ImageIcon, MessageSquare, MapPin, Clock, Phone,
-  Send, ArrowRight, Eye, ShieldCheck, Camera
+  Send, ArrowRight, Eye, ShieldCheck, Camera, Upload, X
 } from "lucide-react";
-import { db } from "../../firebase";
+import { db, storage } from "../../firebase";
 import { useTenant } from "../../context/TenantContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { fileToDataUrl } from "../../utils/imageHelper";
 import { CURRENCIES } from "../../config";
 
 const LUXURY_PALETTES = [
@@ -50,6 +52,7 @@ export default function PortalBranding() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [uploadingField, setUploadingField] = useState("");
 
   useEffect(() => {
     if (business) {
@@ -63,6 +66,44 @@ export default function PortalBranding() {
 
   const handleColorSelect = (hex) => {
     setForm((current) => ({ ...current, accentColor: hex }));
+  };
+
+  const handleLocalImageUpload = async (file, field, { maxWidth, maxHeight, quality, preserveTransparency }) => {
+    if (!file || !file.type.startsWith("image/")) {
+      show(t("invalidImageFile", "Please select a valid image file (PNG, JPG, WebP, or SVG)."), "error");
+      return;
+    }
+    setUploadingField(field);
+    setSaveError("");
+    try {
+      let resolvedUrl = "";
+      if (businessId) {
+        try {
+          const storageRef = ref(storage, `businesses/${businessId}/${field}-${Date.now()}-${file.name}`);
+          await uploadBytes(storageRef, file);
+          resolvedUrl = await getDownloadURL(storageRef);
+        } catch {
+          resolvedUrl = await fileToDataUrl(file, maxWidth, maxHeight, quality, preserveTransparency);
+        }
+      } else {
+        resolvedUrl = await fileToDataUrl(file, maxWidth, maxHeight, quality, preserveTransparency);
+      }
+
+      if (resolvedUrl.length > 650000 && resolvedUrl.startsWith("data:")) {
+        resolvedUrl = await fileToDataUrl(file, 480, 480, 0.65, false);
+      }
+
+      setForm((cur) => ({ ...cur, [field]: resolvedUrl }));
+      show(
+        field === "logoUrl"
+          ? t("logoReadySave", "Logo loaded! Click Save Changes to update your storefront.")
+          : t("bannerReadySave", "Banner loaded! Click Save Changes to update your storefront.")
+      );
+    } catch {
+      show(t("invalidImageFile", "Could not process image file. Try a smaller PNG or JPG."), "error");
+    } finally {
+      setUploadingField("");
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -173,7 +214,7 @@ export default function PortalBranding() {
               e.currentTarget.style.background = "#ffffff";
             }}
           >
-            <Eye size={15} /> {t("viewLiveStore", "Visit Live Showroom")} <ExternalLink size={13} color="#94a3b8" />
+            <Eye size={15} /> {t("viewLiveStore", "Visit Live Store")} <ExternalLink size={13} color="#94a3b8" />
           </a>
 
           <button
@@ -227,26 +268,11 @@ export default function PortalBranding() {
 
       {/* ── TWO-COLUMN STUDIO GRID ── */}
       <form onSubmit={handleSubmit}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1fr) 380px",
-            gap: "32px",
-            alignItems: "start",
-          }}
-        >
+        <div className="portal-branding-grid">
           {/* ── LEFT: STUDIO CONTROLS ── */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "28px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
             {/* CARD 1: Identity & Palette */}
-            <div
-              style={{
-                background: "#ffffff",
-                border: "1px solid #e2e8f0",
-                borderRadius: "14px",
-                padding: "24px 28px",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.02)",
-              }}
-            >
+            <div className="portal-card" style={{ padding: "24px 26px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px" }}>
                 <div
                   style={{
@@ -263,18 +289,18 @@ export default function PortalBranding() {
                 </div>
                 <div>
                   <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                    {t("boutiqueIdentityAndPalette", "Boutique Identity & Palette")}
+                    {t("boutiqueIdentityAndPalette", "Business Identity & Palette")}
                   </h3>
                   <span style={{ fontSize: "12px", color: "#64748b" }}>
-                    {t("coreBrandingSubtitle", "Core branding elements visible across client discovery.")}
+                    {t("coreBrandingSubtitle", "Core branding elements visible across your storefront.")}
                   </span>
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "18px" }}>
+              <div className="portal-form-grid-2" style={{ marginBottom: "18px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                    {t("boutiqueName", "Boutique Name *")}
+                    {t("boutiqueName", "Business Name *")}
                   </label>
                   <input
                     type="text"
@@ -375,23 +401,24 @@ export default function PortalBranding() {
                 </div>
               </div>
 
-              {/* Logo URL with Live Thumbnail Preview */}
+              {/* Store Logo (Local Upload + Optional URL) */}
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                  {t("logoImageAddress", "Logo Image URL")}
+                  {t("storeLogoLabel", "Store Logo (Upload from Device or Image URL)")}
                 </label>
-                <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
                   <div
                     style={{
-                      width: "48px",
-                      height: "48px",
-                      borderRadius: "8px",
+                      width: "54px",
+                      height: "54px",
+                      borderRadius: "10px",
                       border: "1px dashed #cbd5e1",
                       background: "#f8fafc",
                       display: "grid",
                       placeItems: "center",
                       overflow: "hidden",
                       flexShrink: 0,
+                      position: "relative",
                     }}
                   >
                     {form.logoUrl ? (
@@ -400,34 +427,90 @@ export default function PortalBranding() {
                       <Store size={20} color="#94a3b8" />
                     )}
                   </div>
-                  <input
-                    type="url"
-                    value={form.logoUrl || ""}
-                    onChange={update("logoUrl")}
-                    placeholder="https://.../brand-logo.png"
+
+                  <label
                     style={{
-                      flex: 1,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "9px 14px",
+                      borderRadius: "8px",
+                      background: "#0d1f19",
+                      color: "#ffffff",
+                      fontSize: "12.5px",
+                      fontWeight: 700,
+                      cursor: uploadingField === "logoUrl" ? "wait" : "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Upload size={14} color="#fcd34d" />
+                    <span>{uploadingField === "logoUrl" ? t("uploading", "Uploading…") : t("uploadFromDevice", "Upload Logo")}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      disabled={uploadingField === "logoUrl"}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        handleLocalImageUpload(f, "logoUrl", {
+                          maxWidth: 360,
+                          maxHeight: 360,
+                          quality: 0.85,
+                          preserveTransparency: true,
+                        });
+                      }}
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    value={(form.logoUrl || "").startsWith("data:") ? "" : form.logoUrl || ""}
+                    onChange={update("logoUrl")}
+                    placeholder={
+                      (form.logoUrl || "").startsWith("data:")
+                        ? t("uploadedFromDevice", "Logo uploaded from device (or paste URL to replace)")
+                        : "https://.../brand-logo.png"
+                    }
+                    style={{
+                      flex: "1 1 200px",
+                      minWidth: 0,
                       padding: "10px 14px",
                       borderRadius: "8px",
                       border: "1px solid #cbd5e1",
-                      fontSize: "14px",
+                      fontSize: "13.5px",
                       background: "#f8fafc",
                     }}
                   />
+
+                  {form.logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((cur) => ({ ...cur, logoUrl: "" }))}
+                      title={t("remove", "Remove logo")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "36px",
+                        height: "36px",
+                        borderRadius: "8px",
+                        border: "1px solid #fecaca",
+                        background: "#fef2f2",
+                        color: "#dc2626",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* CARD 2: Hero Visuals & Editorial Headline */}
-            <div
-              style={{
-                background: "#ffffff",
-                border: "1px solid #e2e8f0",
-                borderRadius: "14px",
-                padding: "24px 28px",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.02)",
-              }}
-            >
+            {/* CARD 2: Hero Visuals & Headline */}
+            <div className="portal-card" style={{ padding: "24px 26px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px" }}>
                 <div
                   style={{
@@ -444,16 +527,16 @@ export default function PortalBranding() {
                 </div>
                 <div>
                   <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                    {t("showroomHeroTitle", "Showroom Hero & Editorial Headline")}
+                    {t("showroomHeroTitle", "Storefront Hero & Headline")}
                   </h3>
                   <span style={{ fontSize: "12px", color: "#64748b" }}>
-                    {t("showroomHeroSubtitle", "The primary visual showcase greeting clients on landing.")}
+                    {t("showroomHeroSubtitle", "The primary visual showcase greeting visitors on landing.")}
                   </span>
                 </div>
               </div>
 
               {/* Tagline & Headline */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "18px" }}>
+              <div className="portal-form-grid-2" style={{ marginBottom: "18px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                     {t("heroHeadlineTitle", "Hero Headline Title")}
@@ -462,7 +545,7 @@ export default function PortalBranding() {
                     type="text"
                     value={form.heroTitle || ""}
                     onChange={update("heroTitle")}
-                    placeholder="A considered collection"
+                    placeholder="Welcome to our store"
                     style={{
                       width: "100%",
                       padding: "10px 14px",
@@ -476,13 +559,13 @@ export default function PortalBranding() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                    {t("curatorTagline", "Curator Tagline")}
+                    {t("curatorTagline", "Business Tagline")}
                   </label>
                   <input
                     type="text"
                     value={form.tagline || ""}
                     onChange={update("tagline")}
-                    placeholder="New arrivals, chosen by hand and photographed weekly."
+                    placeholder="Quality products, transparent pricing, and fast local service."
                     style={{
                       width: "100%",
                       padding: "10px 14px",
@@ -495,16 +578,16 @@ export default function PortalBranding() {
                 </div>
               </div>
 
-              {/* Hero Banner Image URL */}
+              {/* Hero Banner Image (Local Upload + Optional URL) */}
               <div style={{ marginBottom: "18px" }}>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                  {t("heroBannerPhotoAddress", "Hero Banner Photography URL")}
+                  {t("heroBannerPhotoAddress", "Hero Banner Photography (Upload or URL)")}
                 </label>
-                <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
                   <div
                     style={{
-                      width: "68px",
-                      height: "44px",
+                      width: "72px",
+                      height: "46px",
                       borderRadius: "8px",
                       border: "1px dashed #cbd5e1",
                       background: "#f8fafc",
@@ -520,20 +603,85 @@ export default function PortalBranding() {
                       <ImageIcon size={18} color="#94a3b8" />
                     )}
                   </div>
-                  <input
-                    type="url"
-                    value={form.heroImageUrl || ""}
-                    onChange={update("heroImageUrl")}
-                    placeholder="https://images.unsplash.com/photo-..."
+
+                  <label
                     style={{
-                      flex: 1,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "9px 14px",
+                      borderRadius: "8px",
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      color: "#0f172a",
+                      fontSize: "12.5px",
+                      fontWeight: 700,
+                      cursor: uploadingField === "heroImageUrl" ? "wait" : "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Upload size={14} color="#18392f" />
+                    <span>{uploadingField === "heroImageUrl" ? t("uploading", "Uploading…") : t("uploadBannerBtn", "Upload Banner")}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      disabled={uploadingField === "heroImageUrl"}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        handleLocalImageUpload(f, "heroImageUrl", {
+                          maxWidth: 1200,
+                          maxHeight: 720,
+                          quality: 0.78,
+                          preserveTransparency: false,
+                        });
+                      }}
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    value={(form.heroImageUrl || "").startsWith("data:") ? "" : form.heroImageUrl || ""}
+                    onChange={update("heroImageUrl")}
+                    placeholder={
+                      (form.heroImageUrl || "").startsWith("data:")
+                        ? t("uploadedFromDevice", "Banner uploaded from device (or paste URL to replace)")
+                        : "https://images.unsplash.com/photo-..."
+                    }
+                    style={{
+                      flex: "1 1 200px",
+                      minWidth: 0,
                       padding: "10px 14px",
                       borderRadius: "8px",
                       border: "1px solid #cbd5e1",
-                      fontSize: "14px",
+                      fontSize: "13.5px",
                       background: "#f8fafc",
                     }}
                   />
+
+                  {form.heroImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((cur) => ({ ...cur, heroImageUrl: "" }))}
+                      title={t("remove", "Remove banner")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "36px",
+                        height: "36px",
+                        borderRadius: "8px",
+                        border: "1px solid #fecaca",
+                        background: "#fef2f2",
+                        color: "#dc2626",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -546,7 +694,7 @@ export default function PortalBranding() {
                   type="text"
                   value={form.announcement || ""}
                   onChange={update("announcement")}
-                  placeholder="Complimentary private styling appointments available this weekend."
+                  placeholder="New stock arrived today — reserve items online or message us!"
                   style={{
                     width: "100%",
                     padding: "10px 14px",
@@ -558,16 +706,16 @@ export default function PortalBranding() {
                 />
               </div>
 
-              {/* Editorial About Text */}
+              {/* About Text */}
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                  {t("brandStoryAndPhilosophy", "Editorial Brand Story & Philosophy")}
+                  {t("brandStoryAndPhilosophy", "About Your Business")}
                 </label>
                 <textarea
                   rows={4}
                   value={form.aboutText || ""}
                   onChange={update("aboutText")}
-                  placeholder="Share your atelier origin, design philosophy, materials curation, and fashion commitment..."
+                  placeholder="Share your business story, product quality guarantee, warranty, or service commitment..."
                   style={{
                     width: "100%",
                     padding: "12px 14px",
@@ -581,16 +729,8 @@ export default function PortalBranding() {
               </div>
             </div>
 
-            {/* CARD 3: Concierge & Client Channels */}
-            <div
-              style={{
-                background: "#ffffff",
-                border: "1px solid #e2e8f0",
-                borderRadius: "14px",
-                padding: "24px 28px",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.02)",
-              }}
-            >
+            {/* CARD 3: Contact & Store Location */}
+            <div className="portal-card" style={{ padding: "24px 26px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px" }}>
                 <div
                   style={{
@@ -607,16 +747,16 @@ export default function PortalBranding() {
                 </div>
                 <div>
                   <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                    {t("conciergeAndAtelier", "Concierge Channels & Physical Atelier")}
+                    {t("conciergeAndAtelier", "Contact Channels & Store Location")}
                   </h3>
                   <span style={{ fontSize: "12px", color: "#64748b" }}>
-                    {t("conciergeAndAtelierSubtitle", "Direct inquiry links and showroom visit details.")}
+                    {t("conciergeAndAtelierSubtitle", "Direct inquiry links and store visit details.")}
                   </span>
                 </div>
               </div>
 
               {/* Phone, WhatsApp, Telegram */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "14px", marginBottom: "18px" }}>
+              <div className="portal-form-grid-3" style={{ marginBottom: "18px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                     {t("telephone", "Telephone")}
@@ -679,7 +819,7 @@ export default function PortalBranding() {
               </div>
 
               {/* Instagram & Email */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "18px" }}>
+              <div className="portal-form-grid-2" style={{ marginBottom: "18px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                     {t("instagramUrl", "Instagram URL")}
@@ -722,7 +862,7 @@ export default function PortalBranding() {
               </div>
 
               {/* Physical Address & Hours */}
-              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "14px" }}>
+              <div className="portal-form-grid-2">
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                     {t("physicalShowroomAddress", "Physical Showroom Address")}
@@ -906,11 +1046,11 @@ export default function PortalBranding() {
                   <img src={form.logoUrl} alt="" style={{ height: "24px", maxWidth: "120px", objectFit: "contain" }} />
                 ) : (
                   <span style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: "16px", color: "#0f172a" }}>
-                    {form.name || "Boutique"}
+                    {form.name || "Store"}
                   </span>
                 )}
                 <div style={{ display: "flex", gap: "10px", fontSize: "11px", color: "#64748b" }}>
-                  <span>Showroom</span>
+                  <span>Store</span>
                   <span>Wishlist</span>
                   <span>Chat</span>
                 </div>
@@ -944,7 +1084,7 @@ export default function PortalBranding() {
                     marginBottom: "3px",
                   }}
                 >
-                  {form.name || "Showroom"}
+                  {form.name || "Store"}
                 </span>
                 <h4
                   style={{
@@ -956,10 +1096,10 @@ export default function PortalBranding() {
                     lineHeight: 1.2,
                   }}
                 >
-                  {form.heroTitle || "A considered collection"}
+                  {form.heroTitle || "Welcome to our store"}
                 </h4>
                 <p style={{ fontSize: "11px", color: "rgba(255,255,255,0.85)", margin: "0 0 10px", lineHeight: 1.4 }}>
-                  {form.tagline || "Curated luxury drops."}
+                  {form.tagline || "Quality products & direct service."}
                 </p>
 
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -973,7 +1113,7 @@ export default function PortalBranding() {
                       borderRadius: "4px",
                     }}
                   >
-                    Explore Collection →
+                    Explore Catalog →
                   </span>
                 </div>
               </div>
@@ -1045,7 +1185,7 @@ export default function PortalBranding() {
                   textDecoration: "none",
                 }}
               >
-                <span>{t("openPublicShowroom", "Open Public Showroom")}</span>
+                <span>{t("openPublicShowroom", "Open Public Storefront")}</span>
                 <ArrowRight size={13} />
               </a>
             </div>

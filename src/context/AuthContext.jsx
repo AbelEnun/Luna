@@ -20,6 +20,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userData, setUserData] = useState(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [myBusinesses, setMyBusinesses] = useState([]);
   const [myBusiness, setMyBusiness] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -27,20 +28,23 @@ export function AuthProvider({ children }) {
     if (!authenticatedUser) {
       setUserData(null);
       setIsSuperAdmin(false);
+      setMyBusinesses([]);
       setMyBusiness(null);
       return;
     }
 
     try {
-      // 1. Check super admin status
-      const superAdminDoc = await getDoc(doc(db, "super_admins", authenticatedUser.uid));
-      const legacyAdminDoc = await getDoc(doc(db, "admins", authenticatedUser.uid));
-      const isSuper = superAdminDoc.exists() || legacyAdminDoc.exists();
-      setIsSuperAdmin(isSuper);
-
-      // 2. Fetch or create user record
       const userRef = doc(db, "users", authenticatedUser.uid);
-      const userSnap = await getDoc(userRef);
+
+      // Run independent lookups in parallel for instant portal redirect
+      const [superAdminDoc, legacyAdminDoc, userSnap, bizSnap] = await Promise.all([
+        getDoc(doc(db, "super_admins", authenticatedUser.uid)),
+        getDoc(doc(db, "admins", authenticatedUser.uid)),
+        getDoc(userRef),
+        getDocs(query(collection(db, "businesses"), where("ownerId", "==", authenticatedUser.uid))),
+      ]);
+
+      const isSuper = superAdminDoc.exists() || legacyAdminDoc.exists();
       let profile = null;
 
       if (!userSnap.exists()) {
@@ -54,26 +58,23 @@ export function AuthProvider({ children }) {
         await setDoc(userRef, profile, { merge: true });
       } else {
         profile = userSnap.data();
-        await setDoc(userRef, { lastSeen: serverTimestamp() }, { merge: true });
+        setDoc(userRef, { lastSeen: serverTimestamp() }, { merge: true }).catch(() => {});
       }
-      setUserData(profile);
 
-      // 3. Check if user owns or manages any business
-      const q = query(collection(db, "businesses"), where("ownerId", "==", authenticatedUser.uid));
-      const bizSnap = await getDocs(q);
+      let resolvedBusinesses = [];
       if (!bizSnap.empty) {
-        const bizDoc = bizSnap.docs[0];
-        setMyBusiness({ id: bizDoc.id, ...bizDoc.data() });
+        resolvedBusinesses = bizSnap.docs.map((bizDoc) => ({ id: bizDoc.id, ...bizDoc.data() }));
       } else if (profile?.businessId) {
         const assignedBiz = await getDoc(doc(db, "businesses", profile.businessId));
         if (assignedBiz.exists()) {
-          setMyBusiness({ id: assignedBiz.id, ...assignedBiz.data() });
-        } else {
-          setMyBusiness(null);
+          resolvedBusinesses = [{ id: assignedBiz.id, ...assignedBiz.data() }];
         }
-      } else {
-        setMyBusiness(null);
       }
+
+      setIsSuperAdmin(isSuper);
+      setUserData(profile);
+      setMyBusinesses(resolvedBusinesses);
+      setMyBusiness(resolvedBusinesses[0] || null);
     } catch (err) {
       console.error("Error loading user context:", err);
     }
@@ -81,6 +82,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (authenticatedUser) => {
+      setLoading(true);
       setUser(authenticatedUser);
       await refreshUserData(authenticatedUser);
       setLoading(false);
@@ -129,9 +131,9 @@ export function AuthProvider({ children }) {
     if (!user) return false;
     // Super admin is strictly restricted from tenant business ownership
     if (isSuperAdmin) return false;
-    if (myBusiness?.id === businessId || myBusiness?.slug === businessId) return true;
+    if (myBusinesses.some((b) => b.id === businessId || b.slug === businessId)) return true;
     return false;
-  }, [user, isSuperAdmin, myBusiness]);
+  }, [user, isSuperAdmin, myBusinesses]);
 
   const value = useMemo(() => ({
     user,
@@ -139,6 +141,7 @@ export function AuthProvider({ children }) {
     isSuperAdmin,
     isAdmin: isSuperAdmin, // backwards compatibility alias
     myBusiness,
+    myBusinesses,
     myBusinessSlug: myBusiness?.slug,
     isBusinessOwner,
     loading,
@@ -150,7 +153,7 @@ export function AuthProvider({ children }) {
     sendVerificationEmail,
     reloadAndCheckVerified,
     refreshUserData: () => refreshUserData(user),
-  }), [user, userData, isSuperAdmin, myBusiness, isBusinessOwner, loading, login, signup, google, logout, resetPassword, sendVerificationEmail, reloadAndCheckVerified, refreshUserData]);
+  }), [user, userData, isSuperAdmin, myBusiness, myBusinesses, isBusinessOwner, loading, login, signup, google, logout, resetPassword, sendVerificationEmail, reloadAndCheckVerified, refreshUserData]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

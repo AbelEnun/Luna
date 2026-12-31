@@ -16,10 +16,15 @@ service cloud.firestore {
       return /databases/$(database)/documents/businesses/$(businessId);
     }
 
+    function isBusinessLive(businessId) {
+      return exists(businessPath(businessId))
+        && get(businessPath(businessId)).data.status in ["approved", "active"];
+    }
+
     function isBusinessMember(businessId) {
       return signedIn()
         && exists(businessPath(businessId))
-        && get(businessPath(businessId)).data.status == "approved"
+        && get(businessPath(businessId)).data.status in ["pending", "approved", "active"]
         && (
           get(businessPath(businessId)).data.ownerId == request.auth.uid
           || (
@@ -51,6 +56,18 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == "pending"
         && request.resource.data.staffIds == [request.auth.uid]
+        // Every new business starts on a trial dated by the server. Paid status and
+        // subscriptionEndsAt can only be set by a super admin.
+        && request.resource.data.subscriptionStatus == "trial"
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.package in ["starter", "growth", "enterprise"]
+        && request.resource.data.keys().hasOnly([
+          "name", "slug", "ownerId", "staffIds", "category", "currency",
+          "tagline", "aboutText", "phone", "whatsapp", "email", "logoUrl",
+          "accentColor", "announcement", "openingHours", "status", "package",
+          "billingCycle", "monthlyFee", "annualFee", "subscriptionStatus",
+          "createdAt", "updatedAt"
+        ])
       );
       allow update: if isSuperAdmin() || (
         isBusinessMember(businessId)
@@ -70,12 +87,12 @@ service cloud.firestore {
 
       match /reservations/{reservationId} {
         allow create: if signedIn()
-          && get(businessPath(businessId)).data.status == "approved"
+          && isBusinessLive(businessId)
           && request.resource.data.customerId == request.auth.uid
           && request.resource.data.status == "requested"
           && request.resource.data.keys().hasOnly([
-            "customerId", "customerName", "customerEmail", "productId",
-            "productTitle", "productImage", "productPrice", "size", "note",
+            "customerId", "customerName", "customerEmail", "customerPhone", "deliveryAddress",
+            "productId", "productTitle", "productImage", "productPrice", "size", "quantity", "note",
             "status", "createdAt"
           ])
           && exists(/databases/$(database)/documents/businesses/$(businessId)/products/$(request.resource.data.productId))
@@ -85,8 +102,14 @@ service cloud.firestore {
           || (signedIn() && resource.data.customerId == request.auth.uid);
         allow update: if isSuperAdmin() || (
           isBusinessMember(businessId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "stockDeducted", "updatedAt"])
           && request.resource.data.status in ["requested", "confirmed", "completed", "cancelled"]
+        ) || (
+          signedIn()
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == "requested"
+          && request.resource.data.status == "cancelled"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
         );
         allow delete: if isSuperAdmin();
       }
@@ -102,7 +125,7 @@ service cloud.firestore {
             "customerId", "customerName", "unreadByBusiness", "unreadByCustomer",
             "lastMessage", "lastMessageAt"
           ])
-          && get(businessPath(businessId)).data.status == "approved";
+          && isBusinessLive(businessId);
         allow update: if isSuperAdmin() || (
           isBusinessMember(businessId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -149,13 +172,13 @@ service cloud.firestore {
           "name", "email", "role", "createdAt", "lastSeen",
           "businessId", "businessSlug", "updatedAt"
         ])
-        && request.resource.data.role in ["customer", "business_owner", "super_admin"];
+        && (request.resource.data.role in ["customer", "business_owner"] || isSuperAdmin());
       allow update: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "name", "email", "role", "lastSeen", "businessId", "businessSlug", "updatedAt"
         ])
-        && request.resource.data.role in ["customer", "business_owner", "super_admin"];
+        && (request.resource.data.role in ["customer", "business_owner"] || isSuperAdmin());
       allow delete: if isSuperAdmin();
 
       match /wishlist/{docId} {
@@ -218,6 +241,22 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    // ── Subscription payment receipts (business owner -> super admin) ──
+    match /payment_proofs/{proofId} {
+      allow read: if isSuperAdmin()
+        || (signedIn() && (resource.data.ownerId == request.auth.uid || isBusinessOwner(resource.data.businessId)));
+      allow create: if signedIn()
+        && isBusinessOwner(request.resource.data.businessId)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == "pending"
+        && request.resource.data.keys().hasOnly([
+          "businessId", "businessName", "businessSlug", "ownerId", "ownerEmail",
+          "packageId", "packageName", "billingCycle", "amount", "currency",
+          "accountUsed", "reference", "note", "receiptImageUrl", "status", "createdAt"
+        ]);
+      allow update, delete: if isSuperAdmin();
     }
 
     // Legacy single-store collections are no longer used by the active routes.

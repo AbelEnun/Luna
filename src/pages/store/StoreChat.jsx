@@ -35,17 +35,17 @@ export default function StoreChat() {
     return (
       <main className="page narrow center" style={{ padding: "80px 24px" }}>
         <h1 style={{ fontFamily: "var(--display)", fontSize: "32px", marginBottom: "12px" }}>
-          {t("ownerShowroomMode", "Showroom Owner Mode")}
+          {t("ownerShowroomMode", "Storefront Owner Mode")}
         </h1>
         <p className="muted" style={{ maxWidth: "460px", margin: "0 auto 24px" }}>
-          {t("ownerChatDesc", "You are the owner of this boutique. Customer inquiries are handled through your Business Operations Portal.")}
+          {t("ownerChatDesc", "You are the owner of this business. Customer inquiries are handled through your Business Operations Portal.")}
         </p>
-        <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
+        <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
           <Link to={`/portal/${slug}/inbox`} className="btn">
             {t("openCustomerInbox", "Open Customer Inbox")} →
           </Link>
           <Link to={`/store/${slug}`} className="btn ghost">
-            {t("returnToShowroom", "Return to Showroom")}
+            {t("returnToShowroom", "Return to Storefront")}
           </Link>
         </div>
       </main>
@@ -55,8 +55,8 @@ export default function StoreChat() {
   if (!user) {
     return (
       <main className="page narrow center" style={{ padding: "80px 24px" }}>
-        <h1>{t("chatAboutPiece", "Chat with")} {business?.name || "Boutique"}</h1>
-        <p className="muted">{t("conciergeServiceDesc", "Please sign in so the atelier team can reply directly to your account.")}</p>
+        <h1>{t("chatAboutPiece", "Chat with")} {business?.name || "Store"}</h1>
+        <p className="muted">{t("conciergeServiceDesc", "Please sign in so our team can reply directly to your account.")}</p>
         <div style={{ marginTop: "24px" }}>
           <Link
             to="/login"
@@ -74,8 +74,8 @@ export default function StoreChat() {
     <main className="page narrow">
       <div className="section-heading" style={{ marginBottom: "16px" }}>
         <div>
-          <span className="eyebrow">{business?.name || "Boutique"} {t("chat", "Concierge")}</span>
-          <h1 style={{ margin: "4px 0" }}>{t("chat", "Live Showroom Chat")}</h1>
+          <span className="eyebrow">{business?.name || "Store"} {t("chat", "Chat")}</span>
+          <h1 style={{ margin: "4px 0" }}>{t("chat", "Live Customer Chat")}</h1>
         </div>
       </div>
 

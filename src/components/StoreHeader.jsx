@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Search, Heart, MessageSquare, Menu, X, LayoutDashboard,
-  CalendarDays, LogOut, User, Store, ShieldCheck, ChevronRight
+  CalendarDays, LogOut, User, Store, ShieldCheck, ChevronRight, ArrowLeft, Settings
 } from "lucide-react";
 import { useTenant } from "../context/TenantContext";
 import { useAuth } from "../context/AuthContext";
@@ -13,7 +13,7 @@ import LanguageSwitcher from "./LanguageSwitcher";
 import ConfirmDialog from "./ConfirmDialog";
 
 export default function StoreHeader() {
-  const { business, slug, isOwner } = useTenant();
+  const { business, slug, isOwner, cameFromLuna } = useTenant();
   const { user, logout, isSuperAdmin } = useAuth();
   const { unreadCount } = useTenantChats({ admin: false });
   const { count: wishlistCount } = useTenantWishlist();
@@ -50,7 +50,9 @@ export default function StoreHeader() {
   }
 
   async function handleSignOut() {
+    setConfirmSignOut(false);
     setAvatarOpen(false);
+    setMobileOpen(false);
     try {
       await logout();
     } catch (err) {
@@ -85,10 +87,10 @@ export default function StoreHeader() {
       {/* Owner Quick Bar */}
       {isOwner && (
         <div className="owner-notice">
-          <span>You are previewing your showroom as the verified owner.</span>
+          <span>You are previewing your storefront as the verified owner.</span>
           <Link to={`/portal/${slug}`}>
             <LayoutDashboard size={14} style={{ verticalAlign: "middle", marginRight: "4px" }} />
-            Open ERP Portal
+            Open Business Portal
           </Link>
         </div>
       )}
@@ -96,7 +98,7 @@ export default function StoreHeader() {
       {/* Super Admin Notice Bar (Restricted strictly to Super Admin Console) */}
       {isSuperAdmin && (
         <div className="owner-notice" style={{ background: "#1e3a5f" }}>
-          <span>Viewing public showroom as Platform Super Administrator.</span>
+          <span>Viewing public storefront as Platform Super Administrator.</span>
           <Link to="/super-admin" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
             <ShieldCheck size={14} /> Super Admin Console
           </Link>
@@ -117,19 +119,40 @@ export default function StoreHeader() {
             <Menu size={22} />
           </button>
 
-          {/* Boutique Brand */}
-          <Link to={`/store/${slug}`} className="brand" aria-label={`${business?.name || "Boutique"} home`}>
+          {/* Business Brand */}
+          <Link to={`/store/${slug}`} className="brand" aria-label={`${business?.name || "Store"} home`}>
             {business?.logoUrl ? (
               <img src={business.logoUrl} alt={business.name} />
             ) : (
-              <span>{business?.name || "Atelier"}</span>
+              <span>{business?.name || "Store"}</span>
             )}
           </Link>
 
           {/* Desktop Navigation Links */}
           <nav className="main-nav desktop-only" aria-label="Store navigation">
+            {cameFromLuna && (
+              <Link
+                to="/platform"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                  background: "#f1f5f9",
+                  color: "#18392f",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+                title={t("backToLuna", "Back to Luna Marketplace")}
+              >
+                <ArrowLeft size={13} />
+                <span>Luna</span>
+              </Link>
+            )}
             <NavLink to={`/store/${slug}`} end className={({ isActive }) => (isActive ? "active" : "")}>
-              {t("home", "Showroom")}
+              {t("home", "Storefront")}
             </NavLink>
             {!isOwner && (
               <>
@@ -210,6 +233,7 @@ export default function StoreHeader() {
                       borderRadius: "12px",
                       boxShadow: "0 14px 34px rgba(0,0,0,0.12), 0 2px 6px rgba(0,0,0,0.04)",
                       minWidth: "220px",
+                      maxWidth: "calc(100vw - 24px)",
                       zIndex: 300,
                       overflow: "hidden",
                       animation: "fadeIn 0.15s ease",
@@ -312,6 +336,37 @@ export default function StoreHeader() {
                           </Link>
                         </>
                       )}
+
+                      <Link
+                        to="/account"
+                        state={{ fromStore: slug, storeName: business?.name, fromLuna: cameFromLuna }}
+                        onClick={() => setAvatarOpen(false)}
+                        style={{
+                          display: "flex", alignItems: "center", gap: "10px",
+                          padding: "9px 12px", fontSize: "13.5px", color: "#334155",
+                          textDecoration: "none", borderRadius: "8px", transition: "background 0.15s",
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = "#f1f5f9")}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      >
+                        <Settings size={14} color="#64748b" /> {t("accountSettings", "Account & Security")}
+                      </Link>
+
+                      {cameFromLuna && (
+                        <Link
+                          to="/platform"
+                          onClick={() => setAvatarOpen(false)}
+                          style={{
+                            display: "flex", alignItems: "center", gap: "10px",
+                            padding: "9px 12px", fontSize: "13.5px", color: "#18392f", fontWeight: 600,
+                            textDecoration: "none", borderRadius: "8px", transition: "background 0.15s",
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = "#f1f5f9")}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                        >
+                          <ArrowLeft size={14} color="#18392f" /> {t("backToLuna", "Back to Luna Marketplace")}
+                        </Link>
+                      )}
                     </div>
 
                     {/* Sign out button */}
@@ -385,8 +440,8 @@ export default function StoreHeader() {
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("searchPiecesPlaceholder", "Search pieces by title, category, or brand…")}
-              aria-label="Search showroom products"
+              placeholder={t("searchPiecesPlaceholder", "Search items by name, category, or brand…")}
+              aria-label="Search store products"
             />
             <button type="submit" className="btn" style={{ padding: "8px 18px", borderRadius: "8px" }}>
               {t("search", "Search")}
@@ -416,7 +471,7 @@ export default function StoreHeader() {
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", flex: 1 }}>
                 <NavLink to={`/store/${slug}`} end onClick={() => setMobileOpen(false)}>
-                  {t("theCollection", "Showroom Collection")}
+                  {t("theCollection", "Storefront Catalog")}
                 </NavLink>
                 {!isOwner && (
                   <>
@@ -435,6 +490,24 @@ export default function StoreHeader() {
                   <NavLink to={`/portal/${slug}`} onClick={() => setMobileOpen(false)} style={{ color: "#18392f", fontWeight: 700 }}>
                     {t("businessPortal", "Business Portal")} →
                   </NavLink>
+                )}
+                {user && (
+                  <NavLink
+                    to="/account"
+                    state={{ fromStore: slug, storeName: business?.name, fromLuna: cameFromLuna }}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    {t("accountSettings", "Account & Security")}
+                  </NavLink>
+                )}
+                {cameFromLuna && (
+                  <Link
+                    to="/platform"
+                    onClick={() => setMobileOpen(false)}
+                    style={{ color: "#18392f", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px", marginTop: "6px" }}
+                  >
+                    <ArrowLeft size={15} /> {t("backToLuna", "Back to Luna Marketplace")}
+                  </Link>
                 )}
               </div>
 
@@ -473,20 +546,20 @@ export default function StoreHeader() {
             </aside>
           </>
         )}
-
-        {/* Confirmation Modal */}
-        <ConfirmDialog
-          open={confirmSignOut}
-          variant="signout"
-          accountEmail={user?.email}
-          title={t("signOutAccountTitle", "Sign out of your account?")}
-          description={t("signOutConfirmDesc", "You will exit your session on this showroom. You can sign back in anytime.")}
-          confirmLabel={t("signOut", "Sign out")}
-          cancelLabel={t("staySignedIn", "Stay Signed In")}
-          onClose={() => setConfirmSignOut(false)}
-          onConfirm={handleSignOut}
-        />
       </header>
+
+      {/* Confirmation Modal (outside sticky backdrop-filter header) */}
+      <ConfirmDialog
+        open={confirmSignOut}
+        variant="signout"
+        accountEmail={user?.email}
+        title={t("signOutAccountTitle", "Sign out of your account?")}
+        description={t("signOutConfirmDesc", "You will exit your session on this store. You can sign back in anytime.")}
+        confirmLabel={t("signOut", "Sign out")}
+        cancelLabel={t("staySignedIn", "Stay Signed In")}
+        onClose={() => setConfirmSignOut(false)}
+        onConfirm={handleSignOut}
+      />
     </>
   );
 }

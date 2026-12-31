@@ -4,9 +4,10 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { useTenant } from "../context/TenantContext";
 import { fileToDataUrl } from "../utils/imageHelper";
+import { getBusinessEntitlements } from "../utils/trialHelper";
 
 export function useTenantProducts({ publishedOnly = false } = {}) {
-  const { businessId } = useTenant();
+  const { business, businessId } = useTenant();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -45,6 +46,20 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
     async (formData, uploadedFiles = []) => {
       if (!businessId) throw new Error("No business selected.");
 
+      if (!formData.editingId && businessId !== "demo-atelier-22" && businessId !== "sample-default") {
+        const entitlements = getBusinessEntitlements(business);
+        if (!entitlements.hasStoreAccess) {
+          throw new Error(
+            "Your 30-day free trial has ended or your subscription is overdue. Activate a plan in Plan & Billing to add new items."
+          );
+        }
+        if (Number.isFinite(entitlements.productLimit) && items.length >= entitlements.productLimit) {
+          throw new Error(
+            `Plan limit reached: your ${entitlements.pkg.name} plan allows up to ${entitlements.productLimit} products. Upgrade in Plan & Billing to add more.`
+          );
+        }
+      }
+
       const imageUrls = (formData.urls || "")
         .split("\n")
         .map((s) => s.trim())
@@ -76,9 +91,12 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
         brand: formData.brand.trim() || "",
         price: Number(formData.price) || 0,
         costPrice: Number(formData.costPrice) || 0,
-        stockQuantity: Number(formData.stockQuantity) || 1,
+        stockQuantity:
+          formData.stockQuantity === "" || formData.stockQuantity === undefined || formData.stockQuantity === null
+            ? 1
+            : Math.max(0, Number(formData.stockQuantity) || 0),
         sku: formData.sku?.trim() || "",
-        category: formData.category || "Clothing",
+        category: formData.category?.trim() || "Other",
         description: formData.description.trim() || "",
         sizes: (formData.sizes || "").split(",").map((s) => s.trim()).filter(Boolean),
         images: imageUrls,
@@ -97,7 +115,7 @@ export function useTenantProducts({ publishedOnly = false } = {}) {
         });
       }
     },
-    [businessId]
+    [businessId, business, items.length]
   );
 
   const updateProduct = useCallback(

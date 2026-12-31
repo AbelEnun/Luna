@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building, ShieldCheck, Heart, CalendarCheck, MessageSquare, LogOut } from "lucide-react";
+import { Building, ShieldCheck, Heart, CalendarCheck, MessageSquare, LogOut, Settings, ArrowLeft } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { didEnterStoreViaLuna } from "../utils/navOrigin";
 import ConfirmDialog from "./ConfirmDialog";
 
 export default function AccountMenu({ slug }) {
   const { user, isSuperAdmin, myBusiness, logout } = useAuth();
   const { t } = useLanguage();
+  const cameFromLuna = slug ? didEnterStoreViaLuna(slug) : false;
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const menuRef = useRef(null);
@@ -104,6 +106,23 @@ export default function AccountMenu({ slug }) {
                   {t("chat", "Concierge Chat")}
                 </Link>
               </>
+            )}
+
+            <Link
+              role="menuitem"
+              to="/account"
+              state={slug ? { fromStore: slug, fromLuna: cameFromLuna } : undefined}
+              onClick={() => setOpen(false)}
+            >
+              <Settings size={14} style={{ display: "inline", marginRight: "6px" }} />
+              {t("accountSettings", "Account & Security")}
+            </Link>
+
+            {slug && cameFromLuna && (
+              <Link role="menuitem" to="/platform" onClick={() => setOpen(false)}>
+                <ArrowLeft size={14} style={{ display: "inline", marginRight: "6px" }} />
+                {t("backToLuna", "Back to Luna Marketplace")}
+              </Link>
             )}
 
             <button

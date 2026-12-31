@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { LogOut, AlertTriangle, Trash2, X, User } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
 
@@ -63,7 +64,7 @@ export default function ConfirmDialog({
     cleanTitle = t("signOutAccountTitle", "Sign out of your account?");
   }
 
-  return (
+  return createPortal(
     <div
       className="dialog-backdrop"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
@@ -310,6 +311,7 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

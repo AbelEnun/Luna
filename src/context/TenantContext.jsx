@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_BUSINESS } from "../config";
 import { useAuth } from "./AuthContext";
+import { didEnterStoreViaLuna } from "../utils/navOrigin";
 
 const TenantContext = createContext(null);
 export const useTenant = () => useContext(TenantContext);
@@ -11,8 +12,10 @@ export const useShop = () => useContext(TenantContext);
 
 export function TenantProvider({ children, forcedSlug }) {
   const { slug: routeSlug } = useParams();
+  const location = useLocation();
   const slug = forcedSlug || routeSlug || "atelier-22";
-  const { user, isSuperAdmin, myBusiness } = useAuth();
+  const { user, isSuperAdmin, myBusiness, myBusinesses } = useAuth();
+  const cameFromLuna = didEnterStoreViaLuna(slug, location.state);
 
   const [business, setBusiness] = useState(null);
   const [businessId, setBusinessId] = useState(null);
@@ -86,10 +89,11 @@ export function TenantProvider({ children, forcedSlug }) {
       business.email && user.email && business.email.toLowerCase() === user.email.toLowerCase()
     );
     const isMyBiz = Boolean(
-      myBusiness && (myBusiness.id === businessId || myBusiness.slug === slug || myBusiness.ownerId === user.uid)
+      (myBusiness && (myBusiness.id === businessId || myBusiness.slug === slug)) ||
+      (Array.isArray(myBusinesses) && myBusinesses.some((b) => b.id === businessId || b.slug === slug))
     );
     return Boolean(isDirectOwner || isStaff || isMatchingEmail || isMyBiz);
-  }, [user, business, businessId, slug, isSuperAdmin, myBusiness]);
+  }, [user, business, businessId, slug, isSuperAdmin, myBusiness, myBusinesses]);
 
   const value = useMemo(() => ({
     business,
@@ -100,7 +104,8 @@ export function TenantProvider({ children, forcedSlug }) {
     error,
     isOwner,
     isSuperAdmin,
-  }), [business, businessId, slug, loading, error, isOwner, isSuperAdmin]);
+    cameFromLuna,
+  }), [business, businessId, slug, loading, error, isOwner, isSuperAdmin, cameFromLuna]);
 
   return <TenantContext.Provider value={value}>{children}</TenantContext.Provider>;
 }

@@ -11,6 +11,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
@@ -67,6 +68,9 @@ test("business registration cannot self-approve", async () => {
     ownerId: "new-owner",
     staffIds: ["new-owner"],
     status: "pending",
+    package: "growth",
+    subscriptionStatus: "trial",
+    createdAt: serverTimestamp(),
   };
 
   await assertSucceeds(setDoc(doc(owner, "businesses", "pending-shop"), pendingBusiness));
@@ -81,6 +85,53 @@ test("business registration cannot self-approve", async () => {
   await assertFails(setDoc(doc(owner, "super_admins", "new-owner"), {
     role: "platform_owner",
   }));
+});
+
+test("business registration cannot grant itself paid access or a longer trial", async () => {
+  const owner = testEnv.authenticatedContext("new-owner").firestore();
+  // Same fields that src/pages/RegisterBusiness.jsx submits.
+  const registration = {
+    name: "New Shop",
+    slug: "new-shop",
+    ownerId: "new-owner",
+    staffIds: ["new-owner"],
+    category: "Boutique & Fashion",
+    currency: "ETB",
+    tagline: "Tagline",
+    aboutText: "About",
+    phone: "",
+    whatsapp: "",
+    email: "new-owner@example.test",
+    logoUrl: "",
+    accentColor: "#18392f",
+    announcement: "Welcome",
+    openingHours: "Mon - Sat",
+    status: "pending",
+    package: "enterprise",
+    billingCycle: "monthly",
+    monthlyFee: 1999,
+    annualFee: 19990,
+    subscriptionStatus: "trial",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  const attempt = (id, overrides) =>
+    setDoc(doc(owner, "businesses", id), { ...registration, ...overrides });
+  const nextYear = Timestamp.fromMillis(Date.now() + 365 * 86400000);
+
+  await assertSucceeds(attempt("valid", {}));
+  await assertFails(attempt("paid", { subscriptionStatus: "active" }));
+  await assertFails(attempt("future-trial", { createdAt: nextYear }));
+  await assertFails(attempt("paid-until", { subscriptionEndsAt: nextYear }));
+  await assertFails(attempt("unknown-plan", { package: "free-forever" }));
+
+  const { createdAt, ...withoutCreatedAt } = registration;
+  await assertFails(setDoc(doc(owner, "businesses", "undated"), withoutCreatedAt));
+  const { subscriptionStatus, ...withoutStatus } = registration;
+  await assertFails(setDoc(doc(owner, "businesses", "no-status"), withoutStatus));
+
+  await assertFails(updateDoc(doc(owner, "businesses", "valid"), { subscriptionStatus: "active" }));
+  await assertFails(updateDoc(doc(owner, "businesses", "valid"), { createdAt: nextYear }));
 });
 
 test("profiles and tenant products have the intended read/write boundaries", async () => {

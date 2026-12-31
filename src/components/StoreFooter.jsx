@@ -4,7 +4,7 @@ import { useTenant } from "../context/TenantContext";
 import { useLanguage } from "../context/LanguageContext";
 
 export default function StoreFooter() {
-  const { business, slug } = useTenant();
+  const { business, slug, cameFromLuna } = useTenant();
   const { t } = useLanguage();
 
   return (
@@ -41,13 +41,13 @@ export default function StoreFooter() {
               marginBottom: "14px",
             }}
           >
-            {business?.name || "Boutique"}
+            {business?.name || "Store"}
           </Link>
           <p style={{ color: "rgba(255, 255, 255, 0.7)", fontSize: "14px", lineHeight: 1.65, margin: "0 0 20px", maxWidth: "340px" }}>
-            {business?.aboutText || business?.tagline || "Curated luxury showroom offering private fittings, custom reservations, and concierge styling."}
+            {business?.aboutText || business?.tagline || "Quality products, order reservations, and direct live customer support."}
           </p>
           <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "4px 10px", borderRadius: "6px", background: "rgba(255, 255, 255, 0.08)", fontSize: "12px", color: "rgba(255, 255, 255, 0.65)" }}>
-            <Sparkles size={12} color="#fcd34d" /> {t("verifiedShowroom", "Verified Boutique Showroom")}
+            <Sparkles size={12} color="#fcd34d" /> {cameFromLuna ? t("verifiedShowroom", "Verified Business on Luna") : t("verifiedOfficialStore", "Official Storefront")}
           </div>
         </div>
 
@@ -87,7 +87,7 @@ export default function StoreFooter() {
                 rel="noreferrer"
                 style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "rgba(255, 255, 255, 0.85)", textDecoration: "none" }}
               >
-                <MessageCircle size={15} /> WhatsApp Concierge <ArrowUpRight size={12} />
+                <MessageCircle size={15} /> WhatsApp Chat <ArrowUpRight size={12} />
               </a>
             )}
 
@@ -109,7 +109,7 @@ export default function StoreFooter() {
                 rel="noreferrer"
                 style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "rgba(255, 255, 255, 0.85)", textDecoration: "none" }}
               >
-                <Camera size={15} /> Instagram Lookbook <ArrowUpRight size={12} />
+                <Camera size={15} /> Instagram <ArrowUpRight size={12} />
               </a>
             )}
 
@@ -124,29 +124,31 @@ export default function StoreFooter() {
           </div>
         </div>
 
-        {/* Explore Showroom Column */}
+        {/* Explore Store Column */}
         <div>
           <h3 style={{ fontSize: "12px", letterSpacing: "0.14em", textTransform: "uppercase", color: "#fcd34d", fontWeight: 700, margin: "0 0 20px" }}>
-            {t("exploreDepartment", "Explore Showroom")}
+            {t("exploreDepartment", "Explore Store")}
           </h3>
-          <nav style={{ display: "flex", flexDirection: "column", gap: "10px" }} aria-label="Footer showroom links">
+          <nav style={{ display: "flex", flexDirection: "column", gap: "10px" }} aria-label="Footer store links">
             <Link to={`/store/${slug}`} style={{ color: "rgba(255, 255, 255, 0.8)", fontSize: "14px", textDecoration: "none" }}>
-              {t("home", "Showroom Collection")}
+              {t("home", "Catalog & Products")}
             </Link>
             <Link to={`/store/${slug}/wishlist`} style={{ color: "rgba(255, 255, 255, 0.8)", fontSize: "14px", textDecoration: "none" }}>
               {t("wishlist", "Saved Wishlist")}
             </Link>
             <Link to={`/store/${slug}/reservations`} style={{ color: "rgba(255, 255, 255, 0.8)", fontSize: "14px", textDecoration: "none" }}>
-              {t("reservations", "Showroom Reservations")}
+              {t("reservations", "My Reservations")}
             </Link>
             <Link to={`/store/${slug}/chat`} style={{ color: "rgba(255, 255, 255, 0.8)", fontSize: "14px", textDecoration: "none" }}>
-              {t("chat", "Live Concierge Styling")}
+              {t("chat", "Customer Chat")}
             </Link>
-            <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
-              <Link to="/" style={{ color: "#fcd34d", fontSize: "13px", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                {t("browseBoutiques", "Browse other boutiques on Luna →")}
-              </Link>
-            </div>
+            {cameFromLuna && (
+              <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                <Link to="/platform" style={{ color: "#fcd34d", fontSize: "13px", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  {t("browseBoutiques", "Browse other businesses on Luna →")}
+                </Link>
+              </div>
+            )}
           </nav>
         </div>
       </div>
@@ -166,14 +168,16 @@ export default function StoreFooter() {
           color: "rgba(255, 255, 255, 0.45)",
         }}
       >
-        <span>© {new Date().getFullYear()} {business?.name || "Boutique"}. {t("allRightsReserved", "All rights reserved.")}</span>
-        <span>
-          Powered by{" "}
-          <Link to="/" style={{ color: "rgba(255, 255, 255, 0.7)", textDecoration: "underline" }}>
-            Luna
-          </Link>{" "}
-          Platform
-        </span>
+        <span>© {new Date().getFullYear()} {business?.name || "Store"}. {t("allRightsReserved", "All rights reserved.")}</span>
+        {cameFromLuna && (
+          <span>
+            Powered by{" "}
+            <Link to="/platform" style={{ color: "rgba(255, 255, 255, 0.7)", textDecoration: "underline" }}>
+              Luna
+            </Link>{" "}
+            Platform
+          </span>
+        )}
       </div>
     </footer>
   );

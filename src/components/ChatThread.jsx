@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
+import { Sparkles } from "lucide-react";
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { askLunaAi, isAiConfigured } from "../utils/aiClient";
 
 export default function ChatThread({
   businessId,
+  business,
+  products = [],
   chatId,
   role = "customer",
   customerName,
@@ -20,6 +24,7 @@ export default function ChatThread({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
+  const [draftingAi, setDraftingAi] = useState(false);
   const endRef = useRef(null);
 
   const isDemo = businessId === "demo-atelier-22" || businessId === "sample-default";
@@ -150,6 +155,45 @@ export default function ChatThread({
     }
   }
 
+  async function handleDraftAiReply() {
+    if (draftingAi || msgs.length === 0) return;
+    setDraftingAi(true);
+    setError("");
+    try {
+      const recentMsgs = msgs.slice(-6).map((m) => ({
+        role: m.senderRole === "admin" ? "assistant" : "user",
+        text: `${m.productTitle ? `[Item: ${m.productTitle}] ` : ""}${m.text || ""}`.trim(),
+      }));
+
+      const mentionedIds = new Set(msgs.map((m) => m.productId).filter(Boolean));
+      const matchedProducts = products
+        .filter((p) => mentionedIds.has(p.id))
+        .map((p) => ({
+          title: p.title,
+          price: p.price,
+          stockQuantity: p.stockQuantity ?? null,
+          soldOut: Boolean(p.soldOut || (p.stockQuantity !== undefined && Number(p.stockQuantity) <= 0)),
+          sizes: p.sizes || [],
+        }));
+
+      const reply = await askLunaAi({
+        mode: "inbox_copilot",
+        messages: recentMsgs,
+        context: {
+          businessName: business?.name || "our store",
+          currency: business?.currency || "ETB",
+          openingHours: business?.openingHours || "",
+          mentionedProducts: matchedProducts,
+        },
+      });
+      if (reply) setText(reply);
+    } catch (err) {
+      setError(err?.message || "Could not draft AI reply.");
+    } finally {
+      setDraftingAi(false);
+    }
+  }
+
   return (
     <section className="chat" aria-label="Conversation">
       <div className="chat-log">
@@ -158,7 +202,7 @@ export default function ChatThread({
         {!loading && msgs.length === 0 && (
           <p className="muted empty">
             {role === "customer"
-              ? t("chatCustomerHelp", "Ask about sizes, materials, or availability. The boutique concierge replies here in realtime.")
+              ? t("chatCustomerHelp", "Ask about pricing, options, specifications, or availability. The store team replies here in real time.")
               : t("chatNoMessages", "No customer messages in this thread yet.")}
           </p>
         )}
@@ -193,11 +237,37 @@ export default function ChatThread({
         </div>
       )}
 
+      {role === "admin" && isAiConfigured() && msgs.length > 0 && (
+        <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 14px 0" }}>
+          <button
+            type="button"
+            onClick={handleDraftAiReply}
+            disabled={draftingAi}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "5px 11px",
+              borderRadius: "999px",
+              border: "1px solid rgba(24,57,47,0.2)",
+              background: "rgba(24,57,47,0.06)",
+              color: "#18392f",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: draftingAi ? "wait" : "pointer",
+            }}
+          >
+            <Sparkles size={13} color="#d97706" />
+            <span>{draftingAi ? t("aiDrafting", "Drafting reply…") : t("aiDraftReplyBtn", "Draft AI Reply")}</span>
+          </button>
+        </div>
+      )}
+
       <form className="chat-form" onSubmit={send}>
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={role === "customer" ? t("chatPlaceholderCustomer", "Write a message to the boutique…") : t("chatPlaceholderAdmin", "Reply to customer…")}
+          placeholder={role === "customer" ? t("chatPlaceholderCustomer", "Write a message to the store…") : t("chatPlaceholderAdmin", "Reply to customer…")}
           aria-label="Message"
         />
         <button className="btn" type="submit">{t("send", "Send")}</button>

@@ -1,13 +1,25 @@
 /**
- * Converts and compresses an image File to a lightweight base64/dataURL string (approx 30-70KB).
- * This allows storing product images directly in Firestore documents without requiring
- * paid Firebase Cloud Storage.
+ * Converts and compresses an image File to a lightweight base64/dataURL string.
+ * Preserves transparent backgrounds when `preserveTransparency` is true for PNG/WebP/SVG files,
+ * allowing logos and photos to be saved in Firestore without paid Cloud Storage.
  */
-export async function fileToDataUrl(file, maxWidth = 900, maxHeight = 900, quality = 0.8) {
+export async function fileToDataUrl(
+  file,
+  maxWidth = 900,
+  maxHeight = 900,
+  quality = 0.8,
+  preserveTransparency = false
+) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;
     reader.onload = (readerEvent) => {
+      const rawUrl = readerEvent.target.result;
+      if (preserveTransparency && file.type === "image/svg+xml" && typeof rawUrl === "string" && rawUrl.length < 180000) {
+        resolve(rawUrl);
+        return;
+      }
+
       const img = new window.Image();
       img.onerror = reject;
       img.onload = () => {
@@ -33,10 +45,13 @@ export async function fileToDataUrl(file, maxWidth = 900, maxHeight = 900, quali
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, width, height);
 
-        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const keepAlpha =
+          preserveTransparency && (file.type === "image/png" || file.type === "image/webp");
+        const mimeType = keepAlpha ? "image/png" : "image/jpeg";
+        const dataUrl = keepAlpha ? canvas.toDataURL(mimeType) : canvas.toDataURL(mimeType, quality);
         resolve(dataUrl);
       };
-      img.src = readerEvent.target.result;
+      img.src = rawUrl;
     };
     reader.readAsDataURL(file);
   });

@@ -1,11 +1,10 @@
 import { useState, useEffect } from "react";
-import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Package, CalendarCheck, MessageSquare,
   Palette, ExternalLink, Copy, Check, LogOut, Store,
-  ShieldCheck, CreditCard, Bell, Headphones, Sparkles,
-  ChevronRight, ArrowUpRight, CheckCircle2, AlertCircle,
-  HelpCircle, User
+  CreditCard, Bell, Headphones, Sparkles,
+  CheckCircle2, Menu, X
 } from "lucide-react";
 import { useTenant } from "../context/TenantContext";
 import { useAuth } from "../context/AuthContext";
@@ -16,23 +15,31 @@ import { useLanguage } from "../context/LanguageContext";
 import { getPackage } from "../config";
 import LanguageSwitcher from "./LanguageSwitcher";
 import ConfirmDialog from "./ConfirmDialog";
+import PortalAiAgent from "./PortalAiAgent";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { getBoutiqueAgeAndTrial } from "../utils/trialHelper";
 
 export default function PortalLayout() {
   const { business, slug, businessId } = useTenant();
-  const { user, logout, isSuperAdmin } = useAuth();
+  const { logout } = useAuth();
   const { unreadCount } = useTenantChats({ admin: true });
   const { items: reservations } = useTenantReservations({ admin: true });
   const { show } = useToast();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
   const trialInfo = getBoutiqueAgeAndTrial(business);
 
   const [copied, setCopied] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [supportUnread, setSupportUnread] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Close mobile sidebar on navigation
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   // Listen for unread support replies from the platform admin
   useEffect(() => {
@@ -63,14 +70,13 @@ export default function PortalLayout() {
     }
   };
 
-  // Status helper
   const statusMeta = () => {
     const s = business?.status;
-    if (s === "approved") return { color: "#10b981", bg: "rgba(16,185,129,0.12)", label: t("statusApproved", "Live & Approved") };
-    if (s === "pending")  return { color: "#f59e0b", bg: "rgba(245,158,11,0.12)", label: t("statusPending", "Pending Review") };
-    if (s === "suspended") return { color: "#ef4444", bg: "rgba(239,68,68,0.12)", label: t("statusSuspended", "Suspended") };
-    if (s === "rejected")  return { color: "#ef4444", bg: "rgba(239,68,68,0.12)", label: t("statusRejected", "Rejected") };
-    return { color: "#9ca3af", bg: "rgba(156,163,175,0.12)", label: s || "Active" };
+    if (s === "approved" || s === "active") return { color: "#10b981", bg: "rgba(16,185,129,0.14)", label: t("statusApproved", "Live") };
+    if (s === "pending")   return { color: "#f59e0b", bg: "rgba(245,158,11,0.14)", label: t("statusPending", "Pending Review") };
+    if (s === "suspended") return { color: "#ef4444", bg: "rgba(239,68,68,0.14)", label: t("statusSuspended", "Suspended") };
+    if (s === "rejected")  return { color: "#ef4444", bg: "rgba(239,68,68,0.14)", label: t("statusRejected", "Rejected") };
+    return { color: "#9ca3af", bg: "rgba(156,163,175,0.14)", label: s || "Active" };
   };
   const status = statusMeta();
 
@@ -81,77 +87,92 @@ export default function PortalLayout() {
         { label: t("overview", "Overview"), to: `/portal/${slug}`, icon: LayoutDashboard, end: true },
         { label: t("products", "Products & Stock"), to: `/portal/${slug}/products`, icon: Package },
         {
-          label: t("reservations", "Reservations"),
+          label: t("reservations", "Orders & Holds"),
           to: `/portal/${slug}/reservations`,
           icon: CalendarCheck,
           badge: pendingReservations,
-          badgeColor: "#f59e0b"
+          badgeColor: "#f59e0b",
         },
-      ]
+      ],
     },
     {
-      title: t("conciergeAndChat", "CLIENT CONCIERGE"),
+      title: t("conciergeAndChat", "CUSTOMER CARE"),
       items: [
         {
           label: t("customerInbox", "Customer Inbox"),
           to: `/portal/${slug}/inbox`,
           icon: MessageSquare,
           badge: unreadCount,
-          badgeColor: "#ef4444"
+          badgeColor: "#ef4444",
         },
         {
           label: t("platformSupport", "Platform Support"),
           to: `/portal/${slug}/support`,
           icon: Headphones,
           badge: supportUnread ? 1 : 0,
-          badgeColor: "#3b82f6"
+          badgeColor: "#3b82f6",
         },
-      ]
+      ],
     },
     {
-      title: t("brandAndAccount", "BRAND & SETTINGS"),
+      title: t("brandAndAccount", "STORE & BILLING"),
       items: [
-        { label: t("branding", "Branding Studio"), to: `/portal/${slug}/branding`, icon: Palette },
-        { label: t("subscription", "Subscription Plan"), to: `/portal/${slug}/subscription`, icon: CreditCard },
-      ]
-    }
+        { label: t("branding", "Storefront & Brand"), to: `/portal/${slug}/branding`, icon: Palette },
+        { label: t("subscription", "Plan & Billing"), to: `/portal/${slug}/subscription`, icon: CreditCard },
+      ],
+    },
   ];
 
+  // Current section label for topbar context
+  const pathEnd = location.pathname.split("/").filter(Boolean).pop();
+  const sectionTitles = {
+    [slug]: t("overview", "Overview"),
+    products: t("productsAndCatalog", "Products & Catalog"),
+    reservations: t("reservationPipeline", "Orders & Reservations"),
+    inbox: t("conciergeInbox", "Customer Inbox"),
+    support: t("platformSupport", "Platform Support"),
+    branding: t("brandIdentityAndStorefront", "Storefront & Branding"),
+    subscription: t("planAndBilling", "Plan & Billing"),
+  };
+  const currentSectionTitle = sectionTitles[pathEnd] || t("businessPortal", "Business Portal");
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", background: "#f8fafc", color: "#0f172a" }}>
-      {/* ── LUXURY TOPBAR / TASKBAR ── */}
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "16px",
-          padding: "0 28px",
-          height: "70px",
-          background: "#ffffff",
-          borderBottom: "1px solid #e2e8f0",
-          boxShadow: "0 1px 3px 0 rgba(0, 0, 0, 0.04)",
-          position: "sticky",
-          top: 0,
-          zIndex: 40,
-        }}
-      >
-        {/* Left: Boutique identity */}
-        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            {/* Logo / Monogram */}
+    <div className="portal-shell">
+      {/* Mobile Backdrop */}
+      <div
+        className={`portal-sidebar-backdrop ${mobileMenuOpen ? "open" : ""}`}
+        onClick={() => setMobileMenuOpen(false)}
+      />
+
+      {/* ── LEFT SIDEBAR ── */}
+      <aside className={`portal-sidebar-v2 ${mobileMenuOpen ? "open" : ""}`}>
+        {/* Workspace Identity Header */}
+        <div
+          style={{
+            padding: "18px 16px 14px",
+            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+          }}
+        >
+          <Link
+            to={`/portal/${slug}`}
+            style={{ display: "flex", alignItems: "center", gap: "11px", textDecoration: "none", minWidth: 0, flex: 1 }}
+          >
             <div
               style={{
-                width: "44px",
-                height: "44px",
-                borderRadius: "12px",
-                background: "linear-gradient(135deg, #0e221b 0%, #1c4538 100%)",
+                width: "40px",
+                height: "40px",
+                borderRadius: "11px",
+                background: business?.accentColor || "linear-gradient(135deg, #1b4332 0%, #2d6a4f 100%)",
+                border: "1px solid rgba(255,255,255,0.18)",
                 display: "grid",
                 placeItems: "center",
                 color: "#ffffff",
-                fontWeight: 700,
-                fontSize: "19px",
-                boxShadow: "0 4px 12px rgba(14,34,27,0.18)",
+                fontWeight: 800,
+                fontSize: "17px",
                 overflow: "hidden",
                 flexShrink: 0,
               }}
@@ -159,552 +180,459 @@ export default function PortalLayout() {
               {business?.logoUrl ? (
                 <img src={business.logoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               ) : (
-                <span>{business?.name?.charAt(0) || "B"}</span>
+                <span>{business?.name?.charAt(0)?.toUpperCase() || "B"}</span>
               )}
             </div>
-
-            {/* Title & tags */}
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a", letterSpacing: "-0.01em" }}>
-                  {business?.name || "Boutique"}
-                </span>
-
-                {/* Status dot */}
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    padding: "2px 8px",
-                    borderRadius: "999px",
-                    background: status.bg,
-                    color: status.color,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: "6px",
-                      height: "6px",
-                      borderRadius: "50%",
-                      background: status.color,
-                      boxShadow: status.color === "#10b981" ? "0 0 6px #10b981" : "none",
-                    }}
-                  />
-                  {status.label}
-                </span>
-
-                {/* Plan tag */}
-                <span
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    padding: "2px 8px",
-                    borderRadius: "6px",
-                    background: (pkg?.color || "#18392f") + "15",
-                    color: pkg?.color || "#18392f",
-                    border: `1px solid ${(pkg?.color || "#18392f")}30`,
-                  }}
-                >
-                  {pkg?.name} {t("plan", "Plan")}
-                </span>
-
-                {/* Day Counter & Free Trial Tag */}
-                <Link
-                  to={`/portal/${slug}/subscription`}
-                  style={{
-                    textDecoration: "none",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    padding: "2px 8px",
-                    borderRadius: "6px",
-                    background: trialInfo.isTrial ? "#eff6ff" : "#f0fdf4",
-                    color: trialInfo.isTrial ? "#2563eb" : "#166534",
-                    border: trialInfo.isTrial ? "1px solid #bfdbfe" : "1px solid #bbf7d0",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
-                  }}
-                  title="View plan and trial status"
-                >
-                  {trialInfo.isTrial ? (
-                    <>
-                      <Sparkles size={11} color="#d97706" />
-                      <span>{t("dayActiveLabel", "Day")} {trialInfo.daysActive}/30 {t("freeTrial", "Free Trial")} ({trialInfo.trialDaysRemaining} {t("daysRemainingLabel", "days left")})</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={11} color="#16a34a" />
-                      <span>{t("dayActiveLabel", "Day")} {trialInfo.daysActive} · {t("statusActive", "Active")}</span>
-                    </>
-                  )}
-                </Link>
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: "14.5px",
+                  fontWeight: 700,
+                  color: "#ffffff",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {business?.name || "Business"}
               </div>
-              <span style={{ fontSize: "12px", color: "#64748b" }}>
-                {business?.category || "Luxury Atelier"} · Luna
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px" }}>
+                <span
+                  style={{
+                    width: "6px",
+                    height: "6px",
+                    borderRadius: "50%",
+                    background: status.color,
+                    boxShadow: status.color === "#10b981" ? "0 0 6px #10b981" : "none",
+                  }}
+                />
+                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.68)", fontWeight: 500 }}>
+                  {status.label} · {business?.currency || "ETB"}
+                </span>
+              </div>
             </div>
-          </div>
+          </Link>
+
+          <button
+            type="button"
+            className="portal-sidebar-close-btn"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation"
+          >
+            <X size={17} />
+          </button>
         </div>
 
-        {/* Center: Sleek Live Storefront Quick Link */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            background: "#f1f5f9",
-            padding: "6px 10px 6px 14px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }} />
-            <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              {t("showroomLink", "Showroom")}:
-            </span>
-            <code
+        {/* Storefront Quick Bar inside Sidebar */}
+        <div style={{ padding: "12px 14px 4px" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "8px 10px",
+              borderRadius: "10px",
+              background: "rgba(255, 255, 255, 0.06)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+            }}
+          >
+            <Store size={14} color="#34d399" style={{ flexShrink: 0 }} />
+            <span
               style={{
+                flex: 1,
+                fontSize: "11.5px",
                 fontFamily: "monospace",
-                fontSize: "13px",
-                fontWeight: 600,
-                color: "#18392f",
-                background: "transparent",
-                padding: 0,
+                color: "rgba(255,255,255,0.8)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
               }}
             >
               /store/{slug}
-            </code>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", marginLeft: "6px" }}>
+            </span>
             <button
               type="button"
               onClick={copyStoreLink}
-              title="Copy client showroom link"
+              title={t("copy", "Copy storefront link")}
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                padding: "5px 9px",
-                fontSize: "12px",
-                fontWeight: 600,
-                borderRadius: "6px",
-                background: copied ? "#dcfce7" : "#ffffff",
-                color: copied ? "#15803d" : "#334155",
-                border: "1px solid " + (copied ? "#86efac" : "#cbd5e1"),
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? t("copied", "Copied!") : t("copy", "Copy")}</span>
-            </button>
-
-            <a
-              href={`/store/${slug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open customer showroom in new tab"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                padding: "5px 10px",
-                fontSize: "12px",
-                fontWeight: 600,
-                borderRadius: "6px",
-                background: "#18392f",
+                background: copied ? "#10b981" : "rgba(255,255,255,0.1)",
                 color: "#ffffff",
                 border: "none",
-                textDecoration: "none",
+                borderRadius: "6px",
+                width: "26px",
+                height: "26px",
+                display: "grid",
+                placeItems: "center",
                 cursor: "pointer",
-                transition: "all 0.15s ease",
-                boxShadow: "0 2px 4px rgba(24,57,47,0.15)",
+                flexShrink: 0,
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "#234e40")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "#18392f")}
             >
-              <Store size={13} />
-              <span>{t("viewLiveStore", "Visit")}</span>
-              <ExternalLink size={11} />
-            </a>
-          </div>
-        </div>
-
-        {/* Right: Actions, Language, Notifications, Sign out */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          {/* Language Switcher */}
-          <LanguageSwitcher />
-
-          {/* Platform Support Quick Link */}
-          <Link
-            to={`/portal/${slug}/support`}
-            title={t("platformSupport", "Platform Support Line")}
-            style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "38px",
-              height: "38px",
-              borderRadius: "9px",
-              background: supportUnread ? "#eff6ff" : "#f8fafc",
-              border: "1px solid " + (supportUnread ? "#bfdbfe" : "#e2e8f0"),
-              color: supportUnread ? "#2563eb" : "#64748b",
-              transition: "all 0.15s ease",
-              textDecoration: "none",
-            }}
-          >
-            <Headphones size={18} />
-            {supportUnread && (
-              <span
-                style={{
-                  position: "absolute",
-                  top: "6px",
-                  right: "6px",
-                  width: "8px",
-                  height: "8px",
-                  borderRadius: "50%",
-                  background: "#2563eb",
-                  boxShadow: "0 0 6px #2563eb",
-                }}
-              />
-            )}
-          </Link>
-
-          {/* Notification Bell */}
-          <Link
-            to={`/portal/${slug}/reservations`}
-            title={hasNotifications ? `${totalNotifications} ${t("notifications", "notifications")}` : t("noNotifications", "All caught up")}
-            style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "38px",
-              height: "38px",
-              borderRadius: "9px",
-              background: hasNotifications ? "rgba(245,158,11,0.1)" : "#f8fafc",
-              border: "1px solid " + (hasNotifications ? "rgba(245,158,11,0.3)" : "#e2e8f0"),
-              color: hasNotifications ? "#d97706" : "#64748b",
-              transition: "all 0.15s ease",
-              textDecoration: "none",
-            }}
-          >
-            <Bell size={18} />
-            {hasNotifications && (
-              <span
-                style={{
-                  position: "absolute",
-                  top: "-4px",
-                  right: "-4px",
-                  background: "#dc2626",
-                  color: "#ffffff",
-                  borderRadius: "99px",
-                  fontSize: "10px",
-                  fontWeight: 700,
-                  padding: "1px 5px",
-                  minWidth: "16px",
-                  textAlign: "center",
-                  lineHeight: "1.4",
-                  boxShadow: "0 2px 4px rgba(220,38,38,0.3)",
-                }}
-              >
-                {totalNotifications > 99 ? "99+" : totalNotifications}
-              </span>
-            )}
-          </Link>
-
-          {/* Sign Out Button */}
-          <button
-            type="button"
-            onClick={() => setConfirmSignOut(true)}
-            title={t("signOut", "Sign out")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              fontSize: "13px",
-              fontWeight: 500,
-              padding: "7px 13px",
-              borderRadius: "8px",
-              background: "#ffffff",
-              color: "#64748b",
-              border: "1px solid #e2e8f0",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "#fef2f2";
-              e.currentTarget.style.color = "#dc2626";
-              e.currentTarget.style.borderColor = "#fca5a5";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "#ffffff";
-              e.currentTarget.style.color = "#64748b";
-              e.currentTarget.style.borderColor = "#e2e8f0";
-            }}
-          >
-            <LogOut size={14} />
-            <span>{t("signOut", "Sign out")}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* ── MAIN WORKSPACE (SIDEBAR + CONTENT) ── */}
-      <div style={{ display: "flex", flex: 1, minHeight: "calc(100vh - 70px)" }}>
-        {/* ── LUXURY DARK GREEN SIDEBAR ── */}
-        <aside
-          style={{
-            width: "260px",
-            flexShrink: 0,
-            background: "linear-gradient(180deg, #0d1f19 0%, #132b23 60%, #0d1f19 100%)",
-            color: "#f8fafc",
-            display: "flex",
-            flexDirection: "column",
-            borderRight: "1px solid rgba(255,255,255,0.06)",
-            position: "sticky",
-            top: "70px",
-            height: "calc(100vh - 70px)",
-            overflowY: "auto",
-          }}
-        >
-          {/* Sidebar Navigation Groups */}
-          <div style={{ flex: 1, padding: "20px 14px 10px" }}>
-            {navGroups.map((group, groupIdx) => (
-              <div key={group.title} style={{ marginBottom: "22px" }}>
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    letterSpacing: "0.08em",
-                    color: "rgba(255, 255, 255, 0.4)",
-                    padding: "0 10px 8px",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {group.title}
-                </span>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        style={({ isActive }) => ({
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "11px",
-                          padding: "10px 12px",
-                          borderRadius: "9px",
-                          fontSize: "13.5px",
-                          fontWeight: isActive ? 600 : 500,
-                          textDecoration: "none",
-                          color: isActive ? "#ffffff" : "rgba(255, 255, 255, 0.72)",
-                          background: isActive
-                            ? "linear-gradient(90deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.07) 100%)"
-                            : "transparent",
-                          borderLeft: isActive ? "3px solid #34d399" : "3px solid transparent",
-                          boxShadow: isActive ? "0 2px 8px rgba(0,0,0,0.12)" : "none",
-                          transition: "all 0.15s ease",
-                        })}
-                      >
-                        <Icon size={17} style={{ opacity: 0.9, flexShrink: 0 }} />
-                        <span style={{ flex: 1 }}>{item.label}</span>
-                        {item.badge > 0 && (
-                          <span
-                            style={{
-                              background: item.badgeColor || "#ef4444",
-                              color: "#ffffff",
-                              borderRadius: "999px",
-                              fontSize: "11px",
-                              fontWeight: 700,
-                              padding: "1px 7px",
-                              minWidth: "18px",
-                              textAlign: "center",
-                              boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
-                            }}
-                          >
-                            {item.badge}
-                          </span>
-                        )}
-                      </NavLink>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Storefront Launcher Card */}
-          <div style={{ padding: "0 14px 16px" }}>
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+            </button>
             <a
               href={`/store/${slug}`}
               target="_blank"
               rel="noopener noreferrer"
+              title={t("viewLiveStore", "Visit live store")}
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                padding: "12px 14px",
-                borderRadius: "10px",
-                background: "rgba(255, 255, 255, 0.05)",
-                border: "1px solid rgba(255, 255, 255, 0.1)",
-                color: "#ffffff",
-                textDecoration: "none",
-                transition: "all 0.15s ease",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(255, 255, 255, 0.09)";
-                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.2)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
-                e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.1)";
+                background: "rgba(52, 211, 153, 0.18)",
+                color: "#6ee7b7",
+                borderRadius: "6px",
+                width: "26px",
+                height: "26px",
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0,
               }}
             >
-              <div
-                style={{
-                  width: "32px",
-                  height: "32px",
-                  borderRadius: "8px",
-                  background: "rgba(52, 211, 153, 0.15)",
-                  display: "grid",
-                  placeItems: "center",
-                  color: "#34d399",
-                }}
-              >
-                <Store size={16} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <span style={{ display: "block", fontSize: "12px", fontWeight: 600 }}>{t("liveStorefront", "Live Showroom")}</span>
-                <span style={{ fontSize: "10.5px", color: "rgba(255,255,255,0.5)" }}>{t("customerFacing", "Customer Experience")}</span>
-              </div>
-              <ArrowUpRight size={14} color="rgba(255,255,255,0.6)" />
+              <ExternalLink size={12} />
             </a>
           </div>
+        </div>
 
-          {/* Sidebar Footer: Boutique Passport Card */}
-          <div
-            style={{
-              padding: "16px 14px",
-              borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-              background: "rgba(0, 0, 0, 0.15)",
-            }}
-          >
-            <div
-              style={{
-                background: "rgba(255, 255, 255, 0.04)",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                borderRadius: "10px",
-                padding: "12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.5)" }}>{t("tier", "Plan Tier")}</span>
-                <span style={{ fontSize: "12px", fontWeight: 700, color: pkg?.color || "#34d399" }}>
-                  {pkg?.name}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.5)" }}>{t("operatingCurrency", "Currency")}</span>
-                <span style={{ fontSize: "11.5px", fontWeight: 600, color: "#ffffff" }}>
-                  {business?.currency || "ETB"}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.5)" }}>{t("status", "Status")}</span>
-                <span
-                  style={{
-                    fontSize: "10.5px",
-                    fontWeight: 600,
-                    padding: "1px 6px",
-                    borderRadius: "4px",
-                    background: status.bg,
-                    color: status.color,
-                  }}
-                >
-                  {status.label}
-                </span>
-              </div>
-
-              <Link
-                to={`/portal/${slug}/subscription`}
+        {/* Navigation Groups */}
+        <nav style={{ flex: 1, padding: "14px 12px" }} aria-label="Portal navigation">
+          {navGroups.map((group) => (
+            <div key={group.title} style={{ marginBottom: "20px" }}>
+              <span
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  marginTop: "4px",
-                  padding: "6px",
-                  borderRadius: "6px",
-                  background: "rgba(255,255,255,0.08)",
-                  color: "#ffffff",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  textDecoration: "none",
-                  transition: "background 0.15s ease",
+                  display: "block",
+                  fontSize: "10.5px",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  color: "rgba(255, 255, 255, 0.42)",
+                  padding: "0 10px 7px",
+                  textTransform: "uppercase",
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.14)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
               >
-                <CreditCard size={12} />
-                <span>{t("manageSubscription", "Manage Subscription")}</span>
-              </Link>
-            </div>
+                {group.title}
+              </span>
 
-            {/* Day Counter & Free Trial Widget in Sidebar */}
-            <div style={{ marginTop: "10px", padding: "8px 10px", borderRadius: "8px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", fontSize: "11px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#fcd34d", fontWeight: 700, marginBottom: "3px" }}>
-                <span>{t("dayActiveLabel", "Day")} {trialInfo.daysActive}</span>
-                <span style={{ fontSize: "10px", color: trialInfo.isTrial ? "#86efac" : "rgba(255,255,255,0.6)" }}>
-                  {trialInfo.isTrial ? t("freeTrial", "Free Trial") : t("statusActive", "Active")}
-                </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      style={({ isActive }) => ({
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "11px",
+                        padding: "9.5px 12px",
+                        borderRadius: "10px",
+                        fontSize: "13.5px",
+                        fontWeight: isActive ? 600 : 500,
+                        textDecoration: "none",
+                        color: isActive ? "#ffffff" : "rgba(255, 255, 255, 0.72)",
+                        background: isActive ? "rgba(252, 211, 77, 0.13)" : "transparent",
+                        boxShadow: isActive ? "inset 3px 0 0 #fcd34d" : "none",
+                        transition: "all 0.15s ease",
+                      })}
+                    >
+                      <Icon size={17} style={{ opacity: 0.95, flexShrink: 0 }} />
+                      <span style={{ flex: 1 }}>{item.label}</span>
+                      {item.badge > 0 && (
+                        <span
+                          style={{
+                            background: item.badgeColor || "#ef4444",
+                            color: "#ffffff",
+                            borderRadius: "999px",
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "1px 7px",
+                            minWidth: "18px",
+                            textAlign: "center",
+                          }}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </NavLink>
+                  );
+                })}
               </div>
-              <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "10px", lineHeight: 1.3 }}>
-                {trialInfo.isTrial ? `${trialInfo.trialDaysRemaining} ${t("daysRemainingLabel", "days remaining")} (${t("firstMonthFree", "1st month free")})` : `${t("sinceCreation", "since creation")}: ${trialInfo.createdFormatted}`}
-              </div>
             </div>
+          ))}
+        </nav>
 
-            <p style={{ margin: "10px 0 0", textAlign: "center", fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
-              Luna · v2.4
-            </p>
-          </div>
-        </aside>
-
-        {/* ── CONTENT AREA ── */}
-        <main
+        {/* Compact Plan & Trial Footer Card */}
+        <div
           style={{
-            flex: 1,
-            padding: "32px 36px",
-            maxWidth: "1400px",
-            margin: "0 auto",
-            width: "100%",
-            boxSizing: "border-box",
+            padding: "14px",
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            background: "rgba(0, 0, 0, 0.18)",
           }}
         >
-          <Outlet />
-        </main>
+          <Link
+            to={`/portal/${slug}/subscription`}
+            style={{
+              display: "block",
+              background: "rgba(255, 255, 255, 0.05)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: "12px",
+              padding: "12px",
+              textDecoration: "none",
+              color: "#ffffff",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+              <span style={{ fontSize: "12px", fontWeight: 700, color: "#fcd34d" }}>
+                {pkg?.name} {t("plan", "Plan")}
+              </span>
+              <span
+                style={{
+                  fontSize: "10.5px",
+                  fontWeight: 700,
+                  padding: "2px 7px",
+                  borderRadius: "99px",
+                  background: trialInfo.isTrial ? "rgba(52,211,153,0.16)" : "rgba(255,255,255,0.1)",
+                  color: trialInfo.isTrial ? "#6ee7b7" : "rgba(255,255,255,0.8)",
+                }}
+              >
+                {t("dayActiveLabel", "Day")} {trialInfo.daysActive}
+              </span>
+            </div>
+
+            {trialInfo.isTrial ? (
+              <>
+                <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.68)", marginBottom: "7px" }}>
+                  {trialInfo.trialDaysRemaining} {t("daysRemainingLabel", "days left")} · {t("freeTrial", "Free Trial")}
+                </div>
+                <div style={{ height: "5px", borderRadius: "99px", background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${trialInfo.trialProgressPercent}%`,
+                      background: "linear-gradient(90deg, #34d399, #fcd34d)",
+                      borderRadius: "99px",
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.65)" }}>
+                {t("manageSubscription", "Manage Plan & Billing")} →
+              </div>
+            )}
+          </Link>
+
+          <div
+            style={{
+              marginTop: "10px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontSize: "11px",
+              color: "rgba(255,255,255,0.45)",
+              padding: "0 4px",
+            }}
+          >
+            <Link to="/platform" style={{ color: "rgba(255,255,255,0.75)", textDecoration: "none", fontWeight: 600 }}>
+              {t("platformHome", "Platform Home")} →
+            </Link>
+            <span>v2.4</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* ── MAIN WORKSPACE COLUMN ── */}
+      <div className="portal-main-wrap">
+        {/* Clean Minimalist Topbar */}
+        <header className="portal-topbar-v2">
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+            <button
+              type="button"
+              className="portal-mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu size={19} />
+            </button>
+
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: "15.5px", fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {currentSectionTitle}
+              </div>
+              <div className="portal-hide-mobile" style={{ fontSize: "11.5px", color: "#64748b" }}>
+                {business?.name || "Business"} · {business?.category || "Luna Business"}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            <a
+              href={`/store/${slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t("viewLiveStore", "Visit live store")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "6px 11px",
+                borderRadius: "9px",
+                background: "#0d1f19",
+                color: "#fcd34d",
+                fontSize: "12px",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              <Store size={14} />
+              <span className="portal-hide-mobile">{t("viewLiveStore", "Live Store")}</span>
+              <ExternalLink size={11} />
+            </a>
+
+            {/* Compact Trial / Day Pill */}
+            <Link
+              to={`/portal/${slug}/subscription`}
+              className="portal-hide-mobile"
+              style={{
+                textDecoration: "none",
+                fontSize: "11.5px",
+                fontWeight: 700,
+                padding: "5px 10px",
+                borderRadius: "99px",
+                background: trialInfo.isTrial ? "#eff6ff" : "#f0fdf4",
+                color: trialInfo.isTrial ? "#1d4ed8" : "#15803d",
+                border: trialInfo.isTrial ? "1px solid #bfdbfe" : "1px solid #bbf7d0",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+              }}
+              title="View plan and trial status"
+            >
+              {trialInfo.isTrial ? (
+                <>
+                  <Sparkles size={12} color="#d97706" />
+                  <span>{t("dayActiveLabel", "Day")} {trialInfo.daysActive}/30 · {trialInfo.trialDaysRemaining}d left</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={12} color="#16a34a" />
+                  <span>{t("dayActiveLabel", "Day")} {trialInfo.daysActive}</span>
+                </>
+              )}
+            </Link>
+
+            <LanguageSwitcher />
+
+            {/* Platform Support */}
+            <Link
+              to={`/portal/${slug}/support`}
+              title={t("platformSupport", "Platform Support")}
+              style={{
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "36px",
+                height: "36px",
+                borderRadius: "10px",
+                background: supportUnread ? "#eff6ff" : "#f8fafc",
+                border: "1px solid " + (supportUnread ? "#bfdbfe" : "#e2e8f0"),
+                color: supportUnread ? "#2563eb" : "#64748b",
+                textDecoration: "none",
+              }}
+            >
+              <Headphones size={17} />
+              {supportUnread && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: "5px",
+                    right: "5px",
+                    width: "7px",
+                    height: "7px",
+                    borderRadius: "50%",
+                    background: "#2563eb",
+                  }}
+                />
+              )}
+            </Link>
+
+            {/* Notifications */}
+            <Link
+              to={`/portal/${slug}/reservations`}
+              title={hasNotifications ? `${totalNotifications} pending alerts` : t("noNotifications", "All caught up")}
+              style={{
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "36px",
+                height: "36px",
+                borderRadius: "10px",
+                background: hasNotifications ? "rgba(245,158,11,0.1)" : "#f8fafc",
+                border: "1px solid " + (hasNotifications ? "rgba(245,158,11,0.3)" : "#e2e8f0"),
+                color: hasNotifications ? "#d97706" : "#64748b",
+                textDecoration: "none",
+              }}
+            >
+              <Bell size={17} />
+              {hasNotifications && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: "-4px",
+                    right: "-4px",
+                    background: "#dc2626",
+                    color: "#ffffff",
+                    borderRadius: "99px",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    padding: "1px 5px",
+                    minWidth: "15px",
+                    textAlign: "center",
+                    lineHeight: "1.4",
+                  }}
+                >
+                  {totalNotifications > 99 ? "99+" : totalNotifications}
+                </span>
+              )}
+            </Link>
+
+            {/* Sign Out */}
+            <button
+              type="button"
+              onClick={() => setConfirmSignOut(true)}
+              title={t("signOut", "Sign out")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "12.5px",
+                fontWeight: 600,
+                padding: "7px 12px",
+                borderRadius: "10px",
+                background: "#ffffff",
+                color: "#475569",
+                border: "1px solid #e2e8f0",
+                cursor: "pointer",
+              }}
+            >
+              <LogOut size={14} />
+              <span className="portal-hide-mobile">{t("signOut", "Sign out")}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Page Content Canvas */}
+        <div className="portal-scroll-area">
+          <main className="portal-content-canvas">
+            <Outlet />
+          </main>
+        </div>
       </div>
 
       {/* Sign Out Confirmation Modal */}
       <ConfirmDialog
         open={confirmSignOut}
-        title={t("signOutConfirmTitle", `Sign out of ${business?.name || "your boutique"}?`)}
-        description={t("signOutConfirmDesc", "You will exit the boutique operations control panel.")}
+        variant="signout"
+        title={t("signOutConfirmTitle", `Sign out of ${business?.name || "your business"}?`)}
+        description={t("signOutConfirmDesc", "You will exit the business operations dashboard.")}
         confirmLabel={t("signOut", "Sign out")}
         cancelLabel={t("cancel", "Cancel")}
         onClose={() => setConfirmSignOut(false)}
@@ -713,6 +641,13 @@ export default function PortalLayout() {
           await logout();
           navigate("/login");
         }}
+      />
+
+      {/* Portal AI Business Agent */}
+      <PortalAiAgent
+        pendingReservations={pendingReservations}
+        unreadCount={unreadCount}
+        storeUrl={storeUrl}
       />
     </div>
   );

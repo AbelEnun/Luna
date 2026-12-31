@@ -22,8 +22,11 @@ export default function StoreProductPage() {
   const [p, setP] = useState(undefined); // undefined = loading, null = not found
   const [activeImg, setActiveImg] = useState(0);
   const [selectedSize, setSelectedSize] = useState(null);
+  const [reserveQty, setReserveQty] = useState(1);
+  const [reservePhone, setReservePhone] = useState("");
   const [reservationNote, setReservationNote] = useState("");
   const [reservationSent, setReservationSent] = useState(false);
+  const [reserveError, setReserveError] = useState("");
   const [reserving, setReserving] = useState(false);
 
   useEffect(() => {
@@ -61,11 +64,11 @@ export default function StoreProductPage() {
   if (p === null) {
     return (
       <main className="page narrow center" style={{ padding: "100px 24px" }}>
-        <h1 style={{ fontFamily: "var(--display)", fontSize: "36px", marginBottom: "8px" }}>{t("pieceNotFound", "Piece Not Found")}</h1>
-        <p className="muted" style={{ marginBottom: "24px" }}>{t("noMatchingPieces", "This item is no longer available in the active showroom collection.")}</p>
+        <h1 style={{ fontFamily: "var(--display)", fontSize: "36px", marginBottom: "8px" }}>{t("pieceNotFound", "Item Not Found")}</h1>
+        <p className="muted" style={{ marginBottom: "24px" }}>{t("noMatchingPieces", "This item is no longer available in the store catalog.")}</p>
         <Link to={`/store/${slug}`} className="btn ghost" style={{ borderRadius: "8px" }}>
           <ArrowLeft size={14} style={{ verticalAlign: "middle", marginRight: "6px" }} />
-          {t("returnToShowroom", "Return to Showroom")}
+          {t("returnToShowroom", "Return to Storefront")}
         </Link>
       </main>
     );
@@ -102,19 +105,28 @@ export default function StoreProductPage() {
       navigate("/login", { state: { from: `/store/${slug}/product/${p.id}` } });
       return;
     }
+    setReserveError("");
     setReserving(true);
     try {
-      await create(p, reservationNote, selectedSize);
+      await create(p, reservationNote, selectedSize, {
+        quantity: reserveQty,
+        phone: reservePhone,
+      });
       setReservationSent(true);
+    } catch (err) {
+      setReserveError(err?.message || "Could not submit reservation.");
     } finally {
       setReserving(false);
     }
   };
 
+  const stockQty = p?.stockQuantity !== undefined ? Number(p.stockQuantity) : null;
+  const isOutOfStock = Boolean(p?.soldOut || (stockQty !== null && stockQty <= 0));
+
   const images = p.images?.length ? p.images : ["https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=1200&q=85"];
 
   return (
-    <main className="page" style={{ maxWidth: "1280px", padding: "40px clamp(20px, 5vw, 60px) 100px" }}>
+    <main className="page" style={{ maxWidth: "1280px", padding: "24px clamp(16px, 4vw, 60px) 84px" }}>
       {/* Breadcrumb Navigation */}
       <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#64748b", marginBottom: "32px" }}>
         <Link to={`/store/${slug}`} style={{ color: "#18392f", textDecoration: "none", fontWeight: 600 }}>
@@ -134,7 +146,7 @@ export default function StoreProductPage() {
         </span>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "56px", alignItems: "flex-start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "clamp(24px, 4vw, 56px)", alignItems: "flex-start" }}>
         {/* Gallery Column */}
         <div>
           <div style={{ borderRadius: "16px", overflow: "hidden", aspectRatio: "3 / 4", background: "#f1f3f2", border: "1px solid #e2e8f0", boxShadow: "0 10px 30px rgba(0,0,0,0.04)" }}>
@@ -186,13 +198,26 @@ export default function StoreProductPage() {
             {p.title}
           </h1>
 
-          <div style={{ display: "flex", alignItems: "baseline", gap: "16px", marginBottom: "24px" }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "24px" }}>
             <span style={{ fontSize: "28px", fontWeight: 700, color: "#18392f", fontVariantNumeric: "tabular-nums" }}>
               {money(p.price, business.currency)}
             </span>
-            {p.isNew && (
+            {p.isNew && !isOutOfStock && (
               <span style={{ padding: "3px 8px", borderRadius: "4px", background: "rgba(24,57,47,0.08)", color: "#18392f", fontSize: "11px", fontWeight: 700, textTransform: "uppercase" }}>
                 {t("newArrivals", "New Arrival")}
+              </span>
+            )}
+            {isOutOfStock ? (
+              <span style={{ padding: "4px 10px", borderRadius: "6px", background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "11.5px", fontWeight: 700, textTransform: "uppercase" }}>
+                {t("outOfStockLabel", "Out of Stock")}
+              </span>
+            ) : stockQty !== null && stockQty <= 3 ? (
+              <span style={{ padding: "4px 10px", borderRadius: "6px", background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309", fontSize: "11.5px", fontWeight: 700 }}>
+                {t("onlyLeftInStock", `Only ${stockQty} left`).replace("{count}", String(stockQty))}
+              </span>
+            ) : (
+              <span style={{ padding: "4px 10px", borderRadius: "6px", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: "11.5px", fontWeight: 700 }}>
+                {t("inStockLabel", "In Stock")}
               </span>
             )}
           </div>
@@ -203,11 +228,11 @@ export default function StoreProductPage() {
             </p>
           )}
 
-          {/* Size Selector */}
+          {/* Option / Variant Selector */}
           {p.sizes?.length > 0 && (
             <div style={{ marginBottom: "28px" }}>
               <span style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a", display: "block", marginBottom: "10px" }}>
-                {t("selectSize", "Select Size:")}
+                {t("selectSize", "Select Option / Variant:")}
               </span>
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                 {p.sizes.map((s) => {
@@ -257,10 +282,10 @@ export default function StoreProductPage() {
             >
               <div>
                 <strong style={{ display: "block", fontSize: "14.5px", color: "#18392f", marginBottom: "2px" }}>
-                  Showroom Preview Mode
+                  Storefront Preview Mode
                 </strong>
                 <span style={{ fontSize: "12.5px", color: "#64748b" }}>
-                  Viewing as boutique owner. Customer chat holds & favorites are hidden.
+                  Viewing as business owner. Customer chat, holds &amp; favorites are hidden.
                 </span>
               </div>
               <Link
@@ -299,7 +324,7 @@ export default function StoreProductPage() {
                   }}
                 >
                   <MessageSquare size={16} />
-                  {selectedSize ? `${t("chatAboutPiece", "Ask Concierge")} (${selectedSize})` : t("chatAboutPiece", "Ask Concierge About This Piece")}
+                  {selectedSize ? `${t("chatAboutPiece", "Ask About This Item")} (${selectedSize})` : t("chatAboutPiece", "Ask About This Item")}
                 </button>
 
                 <button
@@ -325,7 +350,7 @@ export default function StoreProductPage() {
                 </button>
               </div>
 
-              {/* Private Showroom Fitting / Reservation Card */}
+              {/* Order Hold / Booking Card */}
               <div
                 style={{
                   padding: "24px",
@@ -337,13 +362,30 @@ export default function StoreProductPage() {
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
                   <ShieldCheck size={18} color="#18392f" />
-                  <strong style={{ fontSize: "15px", color: "#0f172a" }}>{t("requestFittingHold", "Request Showroom Fitting Hold")}</strong>
+                  <strong style={{ fontSize: "15px", color: "#0f172a" }}>{t("requestFittingHold", "Reserve / Request Order Hold")}</strong>
                 </div>
                 <p style={{ fontSize: "13px", color: "#64748b", margin: "0 0 16px", lineHeight: 1.5 }}>
-                  {t("holdDesc", "Hold this piece exclusively for you at the boutique. No payment is charged online; you try and pay in-store.")}
+                  {t("holdDesc", "Reserve this item for pickup, delivery coordination, or an in-store appointment. No online card payment is required.")}
                 </p>
 
-                {reservationSent ? (
+                {isOutOfStock ? (
+                  <div style={{ padding: "14px", borderRadius: "10px", background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: "13px" }}>
+                    <strong style={{ display: "block", marginBottom: "4px" }}>
+                      {t("currentlyOutOfStock", "Currently Out of Stock")}
+                    </strong>
+                    <p style={{ margin: "0 0 12px", color: "#7f1d1d", lineHeight: 1.45 }}>
+                      {t("outOfStockRestockHint", "This item has sold out. Message the store directly to ask about restock or similar options.")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleAsk}
+                      className="btn ghost"
+                      style={{ width: "100%", padding: "10px", borderRadius: "8px", fontSize: "13px", fontWeight: 700, background: "#ffffff", borderColor: "#fca5a5", color: "#991b1b" }}
+                    >
+                      {t("askAboutRestock", "Message Store About Restock")}
+                    </button>
+                  </div>
+                ) : reservationSent ? (
                   <div style={{ padding: "14px", borderRadius: "8px", background: "#dcfce7", color: "#15803d", fontSize: "13.5px", fontWeight: 600 }}>
                     {t("reservationSubmitted", "✓ Reservation request submitted! Track status in")}{" "}
                     <Link to={`/store/${slug}/reservations`} style={{ color: "#166534", textDecoration: "underline" }}>
@@ -352,14 +394,42 @@ export default function StoreProductPage() {
                   </div>
                 ) : (
                   <div>
+                    {reserveError && (
+                      <div style={{ padding: "10px 12px", borderRadius: "8px", background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "12.5px", fontWeight: 600, marginBottom: "12px" }}>
+                        {reserveError}
+                      </div>
+                    )}
+                    <div style={{ display: "grid", gridTemplateColumns: "96px 1fr", gap: "10px", marginBottom: "12px" }}>
+                      <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "12px", fontWeight: 600, color: "#475569" }}>
+                        <span>{t("quantityLabel", "Qty")}</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={stockQty !== null ? Math.max(1, stockQty) : 99}
+                          value={reserveQty}
+                          onChange={(e) => setReserveQty(Math.max(1, Number(e.target.value) || 1))}
+                          style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#ffffff", fontSize: "13px", boxSizing: "border-box" }}
+                        />
+                      </label>
+                      <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "12px", fontWeight: 600, color: "#475569" }}>
+                        <span>{t("phoneLabel", "Phone Number (recommended)")}</span>
+                        <input
+                          type="tel"
+                          value={reservePhone}
+                          onChange={(e) => setReservePhone(e.target.value)}
+                          placeholder="e.g. +251 9..."
+                          style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#ffffff", fontSize: "13px", boxSizing: "border-box" }}
+                        />
+                      </label>
+                    </div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "6px" }}>
-                      {t("preferredFittingDate", "Preferred fitting date or notes (optional)")}
+                      {t("preferredFittingDate", "Pickup time, delivery address, or notes")}
                     </label>
                     <textarea
                       rows="2"
                       value={reservationNote}
                       onChange={(e) => setReservationNote(e.target.value)}
-                      placeholder={t("fittingPlaceholder", "e.g. Would love to try this in store this Friday afternoon…")}
+                      placeholder={t("fittingPlaceholder", "e.g. Would like to pick up this item on Friday afternoon or check delivery options…")}
                       style={{
                         width: "100%",
                         padding: "10px 12px",
