@@ -285,6 +285,11 @@ input, select, textarea { font: inherit; color: inherit; background: #fff; borde
 .attach-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--stone); }
 .attach-bar span { flex: 1; }
 .chat-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.bubble { border-radius: 16px; }
+.bubble.mine { border-bottom-right-radius: 4px; }
+.bubble.theirs { border-bottom-left-radius: 4px; }
+.chat { border-radius: 14px; overflow: hidden; }
+.chat-form input, .chat-form button { border-radius: 10px; }
 
 /* Inbox */
 .inbox { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; }

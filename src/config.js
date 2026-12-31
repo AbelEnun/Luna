@@ -4,7 +4,7 @@ export const PACKAGES = [
     tagline: "Perfect for new shops & small businesses launching online",
     price: 499, annualPrice: 4990, currency: "ETB", billingCycle: "month", color: "#4f46e5",
     features: [
-      "Up to 30 catalog items", "Public storefront link (/store/:slug)",
+      "Up to 30 catalog items", "Your own store link to share",
       "Order & pickup hold requests", "Real-time 1-on-1 customer chat",
       "4 languages: English, አማርኛ, ትግርኛ, Afaan Oromoo", "Email & portal support",
     ],

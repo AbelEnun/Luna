@@ -1,10 +1,12 @@
-import { useState } from "react";
-import { MessageSquare, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, MessageSquare, User } from "lucide-react";
 import { useTenant } from "../../context/TenantContext";
 import { useTenantChats } from "../../hooks/useTenantChats";
 import { useTenantProducts } from "../../hooks/useTenantProducts";
 import { useLanguage } from "../../context/LanguageContext";
 import ChatThread from "../../components/ChatThread";
+
+const PHONE = "(max-width: 980px)";
 
 export default function PortalInbox() {
   const { business, slug } = useTenant();
@@ -13,7 +15,16 @@ export default function PortalInbox() {
   const { t } = useLanguage();
   const [activeChatId, setActiveChatId] = useState(null);
 
-  const active = activeChatId || chats[0]?.id || null;
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const update = () => setPhone(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  // Opening a thread marks it read, so on phones nothing opens until the owner taps it.
+  const active = activeChatId || (phone ? null : chats[0]?.id) || null;
   const activeChat = chats.find((c) => c.id === active);
 
   return (
@@ -38,7 +49,7 @@ export default function PortalInbox() {
           </p>
         </div>
       ) : (
-        <div className="inbox-container portal-card">
+        <div className={`inbox-container portal-card ${active ? "has-thread" : ""}`}>
           <aside className="inbox-threads-sidebar">
             <div className="inbox-sidebar-head">
               <strong>{t("allInquiries", "All Inquiries")} ({chats.length})</strong>
@@ -73,6 +84,9 @@ export default function PortalInbox() {
             {active ? (
               <>
                 <div className="inbox-active-header">
+                  <button type="button" className="inbox-back" onClick={() => setActiveChatId(null)} aria-label={t("back", "Back")}>
+                    <ArrowLeft size={20} />
+                  </button>
                   <div>
                     <strong>{activeChat?.customerName || "Customer"}</strong>
                     <span className="muted">{t("directConciergeInquiry", "Direct concierge inquiry")}</span>

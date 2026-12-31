@@ -270,7 +270,7 @@ export default function Login() {
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {[
-              "Instant public storefront (/store/:slug)",
+              "Your own store link to share",
               "Auto stock sync & order pipeline",
               "Real-time 1-on-1 customer chat",
               "30-day free trial · 0% commission",

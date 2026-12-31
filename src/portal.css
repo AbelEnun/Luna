@@ -135,3 +135,18 @@
 @media (max-width: 980px) {
   .portal-shell .ai-panel { bottom: calc(68px + env(safe-area-inset-bottom)) !important; right: 12px !important; height: min(550px, calc(100dvh - 88px)) !important; }
 }
+
+/* Conversations */
+.thread-item-btn { font-family: var(--body); min-height: 68px; }
+.inbox-back { display: none; }
+@media (max-width: 980px) {
+  .inbox-container, .inbox-container.has-thread { display: block; min-height: 0; }
+  .inbox-container.portal-card { padding: 0; }
+  .inbox-container .inbox-threads-sidebar { max-height: none; border-bottom: 0; background: #fff; }
+  .inbox-container.has-thread .inbox-threads-sidebar, .inbox-container:not(.has-thread) .inbox-chat-window { display: none; }
+  .inbox-container .inbox-chat-window { height: calc(100dvh - 240px); min-height: 380px; }
+  .inbox-container .inbox-chat-window .chat { flex: 1; min-height: 0; height: auto; }
+  .inbox-active-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+  .inbox-back { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: #0f172a; cursor: pointer; }
+  .portal-shell:has(.inbox-container.has-thread) .ai-launcher { display: none !important; }
+}

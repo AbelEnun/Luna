@@ -61,7 +61,7 @@ Release the site and the rules together: the older site cannot save products und
 - Order alerts outside the portal (Telegram, SMS or email)
 - Product previews when a store link is shared
 - Reserving without an account
-- Staff accounts, although plans mention staff limits
+- Staff accounts
 - Plan limits enforced by the server; they are checked only in the browser
 - Online payment; plan payments are approved by hand from an uploaded receipt
 - Error monitoring and scheduled backups

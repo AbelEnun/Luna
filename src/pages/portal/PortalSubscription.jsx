@@ -299,9 +299,9 @@ export default function PortalSubscription() {
             </div>
           </div>
 
-          <div style={{ textAlign: "right" }}>
+          <div>
             <div style={{ fontSize: "28px", fontWeight: 800, color: trialInfo.isTrial ? "#2563eb" : "#16a34a" }}>
-              {trialInfo.isTrial ? `${trialInfo.trialDaysRemaining}d` : `Day ${trialInfo.daysActive}`}
+              {trialInfo.isTrial ? trialInfo.trialDaysRemaining : `Day ${trialInfo.daysActive}`}
             </div>
             <div style={{ fontSize: "12px", color: "#64748b" }}>
               {trialInfo.isTrial ? t("daysRemainingLabel", "days remaining") : "operational age"}
@@ -311,10 +311,6 @@ export default function PortalSubscription() {
 
         {trialInfo.isTrial && (
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#475569", fontWeight: 600, marginBottom: "6px" }}>
-              <span>1st Month Free Trial Progress: Day {trialInfo.daysActive} of 30</span>
-              <span>{trialInfo.trialDaysRemaining} days remaining</span>
-            </div>
             <div style={{ width: "100%", height: "8px", background: "#e2e8f0", borderRadius: "99px", overflow: "hidden" }}>
               <div
                 style={{
@@ -342,7 +338,7 @@ export default function PortalSubscription() {
             <h2 style={{ color: currentPkg?.color, margin: "4px 0 2px" }}>{currentPkg?.name}</h2>
             <p className="muted" style={{ margin: 0 }}>{currentPkg?.tagline}</p>
           </div>
-          <div style={{ textAlign: "right" }}>
+          <div>
             <div style={{ fontSize: "36px", fontWeight: 800, color: "#111" }}>
               {(business?.billingCycle === "annual" ? currentPkg?.annualPrice : currentPkg?.price)?.toLocaleString()}
             </div>
@@ -352,14 +348,10 @@ export default function PortalSubscription() {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px", marginTop: "20px", padding: "16px", background: "#f8fafc", borderRadius: "10px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))", gap: "10px", marginTop: "20px", padding: "16px", background: "#f8fafc", borderRadius: "10px" }}>
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "4px" }}>{t("maxProducts", "Max Products")}</div>
             <strong style={{ fontSize: "20px", color: currentPkg?.color }}>{currentPkg?.limits?.products === Infinity ? t("unlimited", "Unlimited") : currentPkg?.limits?.products}</strong>
-          </div>
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "4px" }}>Staff Accounts</div>
-            <strong style={{ fontSize: "20px", color: currentPkg?.color }}>{currentPkg?.limits?.staff === Infinity ? t("unlimited", "Unlimited") : currentPkg?.limits?.staff}</strong>
           </div>
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: "13px", color: "#6b7280", marginBottom: "4px" }}>{t("status", "Subscription Status")}</div>
